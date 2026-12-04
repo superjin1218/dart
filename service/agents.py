@@ -11,6 +11,8 @@ from . import model, research
 from .collector import SourceError
 from .store import ROOT, database, dump, now, rows
 
+# A running worker keeps its loaded code even if a deployment updates files on disk.
+RUNTIME_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 ROLES = ("graph","ownership","contract","cash","downside","alternative","verify","feedback")
 KINDS = ["회사","사람","조합","계약","권리","가격조건","금액","증권","기타"]
 CONDITIONS = ["계약상 권리","가격 조건","수혜 주체","주주 영향","의심 행위","대안 검토"]
@@ -235,7 +237,7 @@ def run(document,receipt,check,progress,*,backend=None,call=None,filing_override
     for p in patterns:
         skill=ROOT/"skills"/"patterns"/p["id"].lower()/"SKILL.md"
         guide.append({"id":p["id"],"skill":skill.read_text(encoding="utf-8-sig") if skill.is_file() else dump(p)})
-    signature=_hash(hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),POLICY,instructions,GRAPH,OBS,SCENARIOS,VERDICT,
+    signature=_hash(RUNTIME_HASH,POLICY,instructions,GRAPH,OBS,SCENARIOS,VERDICT,
                     research.catalogue("cases"),research.catalogue("patterns"),guide,model_name,backend)
     rid=_hash(document,receipt,signature,revision)
     stage_graph={"nodes":[],"edges":[],"read_state":doc["state"]}

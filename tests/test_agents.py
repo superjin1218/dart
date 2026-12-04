@@ -145,7 +145,8 @@ class AgentResearchTests(unittest.TestCase):
         self.assertEqual(g["rejected_edges_by_chunk"],[2])
         self.assertEqual(len(g["edges"]),1)
         self.assertNotIn("본문밖관계자",[n["label"] for n in g["nodes"]])
-        self.assertEqual(self.run_one(call=mixed)["graph"]["rejected_edges_count"],2)
+        with patch.object(agents.Path,"read_bytes",return_value=b"updated source on disk"):
+            self.assertEqual(self.run_one(call=mixed)["graph"]["rejected_edges_count"],2)
         self.assertEqual(self.count["graph"],1)
 
     def test_all_graph_edges_invalid_requires_repair_and_fails_closed(self):
