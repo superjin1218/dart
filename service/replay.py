@@ -101,10 +101,10 @@ def fingerprint(parts):
 
 
 def revision():
-    from .agents import ROLES
+    from .agents import ROLES, RUNTIME_FILES
     assets=[(r,(ROOT/"skills"/r/"SKILL.md").read_text(encoding="utf-8-sig")) for r in ROLES]
     assets.extend((p["id"],pattern_skill(p)) for p in research.catalogue("patterns"))
-    for filename in ("service/agents.py","service/tracing.py","service/atlas.py","research/atlas/reviewed.json"):
+    for filename in [*("service/"+s for s in RUNTIME_FILES), *("research/atlas/"+s+".json" for s in ("cases","sources","edges","reviewed"))]:
         runtime=ROOT/filename
         if runtime.is_file():
             assets.append((filename,runtime.read_text(encoding="utf-8-sig")))

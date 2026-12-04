@@ -154,7 +154,8 @@ function warningList(data) {
  const list=visible.slice(state.offset,state.offset+100);
  const body=list.map(w=>`<article class="warning-row"><div><span class="tag ${w.status==="검토 경고"?"alert":""}">${esc(signalLabel(w))}</span> <small>${esc(w.subject)} · ${esc(w.status)} · ${esc(w.day)}</small></div><h3>${btn("warning",w.id,w.title)}</h3><p>${esc(w.details?.scenario)}</p><small>수혜 후보 · ${esc(w.details?.beneficiary || "확인 필요")}</small>${w.details?.match?"<p>비교 사건 · "+caseLink(w.details.match.case_id,w.day,w.details.match.case_title)+"</p>":""}
  <div class="wrap">${btn("warning",w.id,"검증 근거·후속 판단","light")}${btn("filing",w.details?.source_receipt || w.receipt,"공시 관계도")}</div></article>`).join("");
- return metrics([["누적 신호",number(data.length)],["패턴 유사",number(counts.get("패턴 유사")||0)],["근거 검증",number(counts.get("근거 검증")||0)],["반증·해소",number(counts.get("반증·해소")||0)]])+
+ const filingCount=new Set(data.map(w=>w.details?.source_receipt || w.receipt)).size;
+ return metrics([["공시 / 누적 신호",number(filingCount)+" / "+number(data.length)],["패턴 유사",number(counts.get("패턴 유사")||0)],["근거 검증",number(counts.get("근거 검증")||0)],["반증·해소",number(counts.get("반증·해소")||0)]])+
  `<label class="field">공시 기준일<input type="date" id="warning-day" value="${esc(state.warningDay || "")}"></label>`+filters("회사·사람·시나리오·판단 상태")+panel("누적 검증 결과",body || `<p class="empty">${state.filter?"검색 조건에 맞는 신호가 없습니다.":"이 기간에 기록된 경고 신호가 없습니다."}</p>`,
  btn("refresh","","새로고침"))+pager(state.offset/100,state.offset+100<visible.length,"back","forward");
 }

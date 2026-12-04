@@ -64,7 +64,7 @@ def context(db,filing,body,day,exclude_group=""):
     patterns=[]
     for p in catalogue("patterns"):
         source=past.get(p["source"])
-        if source and source["group"] not in current_groups:
+        if source and source["group"]!=exclude_group:
             score=len(terms & words(" ".join(p.values())))
             if score:
                 patterns.append((score,p))

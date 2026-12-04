@@ -3,7 +3,7 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
-from service import atlas, replay, spc_sources, tracing
+from service import agents, atlas, replay, spc_sources, tracing
 
 
 class AtlasTests(unittest.TestCase):
@@ -34,11 +34,16 @@ class AtlasTests(unittest.TestCase):
         self.assertTrue(all(e["published"]<="2022-06-30" for e in old["edges"]))
         self.assertEqual(atlas.detail("C001")["available"],"2026-12-04")
         self.assertIsNone(atlas.detail("C001","2010-04-16"))
+        spc=[e for e in atlas.detail("S005","2026-04-28")["edges"] if e.get("pct")]
+        self.assertEqual([(e["source"],e["target"],e["pct"]) for e in spc],
+                         [("사람/원성준","조합/버덴트아우룸2호 투자조합","35.85")])
         for group,own in [("코스피200 만기일","CAT-OPT"),("ELS 상환평가","CAT-ELS")]:
             exclude=atlas.case_ids_for_group(group)
             self.assertIn(own,exclude)
             self.assertNotIn(own,[r["case_id"] for r in atlas.motifs("2026-12-04",exclude)])
         self.assertFalse(atlas.comparables("CB 인수대금 광산 매출","1998-01-01"))
+        self.assertFalse(agents._excluded_cases({"name":"비트맥스"}))
+        self.assertIn("S005",agents._excluded_cases({"name":"익명","exclude_group":"비트맥스"}))
 
     def test_dart_hydration_only_uses_identified_prior_documents(self):
         raw=io.BytesIO()

@@ -14,7 +14,8 @@ from .collector import AccessNeeded, SourceError, restore_stake_spans
 from .store import ROOT, database, dump, now, rows
 
 # A running worker keeps its loaded code even if a deployment updates files on disk.
-RUNTIME_HASH = hashlib.sha256(Path(__file__).read_bytes()+Path(tracing.__file__).read_bytes()+Path(stake_tables.__file__).read_bytes()).hexdigest()
+RUNTIME_FILES=("agents.py","tracing.py","stake_tables.py","spc_sources.py","collector.py","atlas.py","research.py","model.py")
+RUNTIME_HASH = hashlib.sha256(b"\0".join(Path(__file__).with_name(name).read_bytes() for name in RUNTIME_FILES)).hexdigest()
 ROLES = ("graph","ownership","contract","cash","spc","downside","alternative","verify","feedback")
 KINDS = ["회사","사람","조합","특수목적법인","계약","권리","가격조건","금액","증권","기타"]
 CONDITIONS = ["계약상 권리","가격 조건","수혜 주체","주주 영향","의심 행위","대안 검토"]
@@ -167,10 +168,8 @@ def _cite(value,refs):
 
 
 def _excluded_cases(filing):
-    groups={c["group"] for c in research.catalogue("cases") if filing["name"] in c["actors"].split(";")}
-    if filing.get("exclude_group"):
-        groups.add(filing["exclude_group"])
-    return {case for group in groups for case in atlas.case_ids_for_group(group)}
+    # A replay withholds its own incident. A later live filing may repeat the same issuer's past transaction.
+    return atlas.case_ids_for_group(filing.get("exclude_group",""))
 
 
 def _signal_proposal(match,receipt):

@@ -115,6 +115,7 @@ def detail(case_id, as_of=None):
                 edges.append(dict(id=f"{rid}-{i}",case_id=cid,source=node(a,ak),target=node(b,bk),relation=verb,
                                   predicate=label,quote=label,url=r["url"],published=r["published"],available=r["published"],
                                   provenance="원문 대조 · 근거 요지",anchor=r["anchor"],source_ids=[rid],stage=r["stage"]))
+                edges[-1].update(r.get("edge_details",{}).get(str(i),{}))
             if r.get("pattern"):
                 motifs_found.append(r["pattern"])
     if not visible or (case_id != canonical and case_id not in visible):

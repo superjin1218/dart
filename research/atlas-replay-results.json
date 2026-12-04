@@ -1,0 +1,358 @@
+{
+  "experiment": "공시 관계도와 SPC 실측",
+  "as_of": "2026-12-04",
+  "mode": "실제 Codex OAuth",
+  "cases": [
+    {
+      "phase": "초기 병렬",
+      "model": "gpt-6.2-sol",
+      "revision": "52456e1e876c2e9e6109132eda49f1bad144ff4883d167b5bb97ec33edea214e",
+      "case": "ELS",
+      "cutoff": "2015-06-11",
+      "source": "https://www.law.go.kr/LSW/precInfoP.do?precSeq=178185",
+      "packet_hash": "6ef1d52685eb1a97b7e783f90f9eb0c5cc92657f2c79af83c0ce088b938a0abe",
+      "evaluation": "실행 미완료",
+      "first_graph_seconds": 117.86,
+      "seconds": 600.703,
+      "timeout_retries": 1,
+      "alerts": null,
+      "error": "ModelTimeout · Codex 응답 시간 초과 · 처리 결과 확인 후 재시도",
+      "matched_paths": 0,
+      "edges": [
+        {
+          "source_label": "발행회사 가",
+          "relation": "issues",
+          "target_label": "ELS",
+          "quote": "발행회사 가의 ELS"
+        },
+        {
+          "source_label": "ELS",
+          "relation": "other",
+          "target_label": "평가일 기초주식 종가 96,000원 이상",
+          "quote": "ELS는 평가일 기초주식 종가 96,000원 이상에서 조기상환된다."
+        },
+        {
+          "source_label": "발행회사 가의 헤지 담당자",
+          "relation": "sells",
+          "target_label": "해당 주식",
+          "quote": "발행회사 가의 헤지 담당자가 평가일 종가 결정 구간에 그 기준보다 낮은 가격으로 해당 주식을 집중 매도했다."
+        },
+        {
+          "source_label": "대상 주식",
+          "relation": "other",
+          "target_label": "95,900원",
+          "quote": "대상 주식의 종가는 95,900원으로 정해져 조기상환이 이루어지지 않았다."
+        }
+      ],
+      "unique_filings_with_verified_alert": null,
+      "stage": "SPC 출자·계약 경로 대조",
+      "incomplete_roles": [],
+      "checks": [],
+      "saved_signals": []
+    },
+    {
+      "phase": "초기 병렬",
+      "model": "gpt-6.2-sol",
+      "revision": "52456e1e876c2e9e6109132eda49f1bad144ff4883d167b5bb97ec33edea214e",
+      "case": "OPT",
+      "cutoff": "2018-05-16",
+      "source": "https://file.scourt.go.kr/dcboard/1526431312387_094152.pdf",
+      "packet_hash": "f5f77a9482c6cc5a815349c3c53f06a4148be38d8a02602a577e47ab5917754a",
+      "evaluation": "실행 미완료",
+      "first_graph_seconds": 124.11,
+      "seconds": 607.11,
+      "timeout_retries": 1,
+      "alerts": null,
+      "error": "ModelTimeout · Codex 응답 시간 초과 · 처리 결과 확인 후 재시도",
+      "matched_paths": 0,
+      "edges": [
+        {
+          "source_label": "두 금융기관",
+          "relation": "other",
+          "target_label": "이익",
+          "quote": "두 금융기관은 파생상품 거래에서 이익을 얻었다."
+        }
+      ],
+      "unique_filings_with_verified_alert": null,
+      "stage": "SPC 출자·계약 경로 대조",
+      "incomplete_roles": [],
+      "checks": [],
+      "saved_signals": []
+    },
+    {
+      "phase": "역할 실패 격리 후 순차",
+      "model": "gpt-6.2-sol",
+      "revision": "803225774fc28f94902f3ab5674d162c2031f1a8c98ce59f9e570f95f6a437df",
+      "case": "ELS",
+      "cutoff": "2015-06-11",
+      "source": "https://www.law.go.kr/LSW/precInfoP.do?precSeq=178185",
+      "packet_hash": "6ef1d52685eb1a97b7e783f90f9eb0c5cc92657f2c79af83c0ce088b938a0abe",
+      "evaluation": "후속 판단과 시나리오 부합",
+      "first_graph_seconds": 36.25,
+      "seconds": 748.875,
+      "timeout_retries": 1,
+      "alerts": 3,
+      "error": null,
+      "matched_paths": 0,
+      "edges": [
+        {
+          "source_label": "발행회사 가",
+          "relation": "issues",
+          "target_label": "ELS",
+          "quote": "발행회사 가의 ELS"
+        },
+        {
+          "source_label": "ELS",
+          "relation": "other",
+          "target_label": "평가일 기초주식 종가 96,000원 이상",
+          "quote": "ELS는 평가일 기초주식 종가 96,000원 이상에서 조기상환된다."
+        },
+        {
+          "source_label": "발행회사 가의 헤지 담당자",
+          "relation": "sells",
+          "target_label": "해당 주식",
+          "quote": "발행회사 가의 헤지 담당자가 평가일 종가 결정 구간에 그 기준보다 낮은 가격으로 해당 주식을 집중 매도했다."
+        },
+        {
+          "source_label": "대상 주식의 종가",
+          "relation": "prices",
+          "target_label": "95,900원",
+          "quote": "대상 주식의 종가는 95,900원으로 정해져"
+        }
+      ],
+      "unique_filings_with_verified_alert": 1,
+      "stage": "완료",
+      "incomplete_roles": [],
+      "checks": [
+        {
+          "title": "평가일 종가 96,000원 미달에 따른 ELS 조기상환 유예",
+          "status": "근거 부족",
+          "reason": "2015-06-11 공개 요약은 발행회사 가의 헤지 담당자가 종가 결정 구간에 기준가 미만으로 집중 매도한 사실과 ELS 조기상환 불발을 뒷받침한다. 매도가 종가를 기준 아래로 낮췄는지, 주문의 목적이 무엇이었는지는 불명이다. 종전 가설에서 주주 영향을 충족으로 둔 판단은 불명으로 수정한다. 기초주식 보유자에게 종가 변동이 영향을 줄 수 있다는 경로만으로 실제 손해나 발행회사 주주에 대한 효과를 확인할 수 없다. 사건번호, 피고인, 혐의 범위와 후속 처분을 대조할 자료가 없어 법적 결과는 판단할 수 없다."
+        },
+        {
+          "title": "ELS 조기상환 지급 이연 가설과 정상 델타헤지 설명",
+          "status": "판단 유지",
+          "reason": "2015년 6월 11일자 비식별 요약은 기존 가설이 인용한 자료와 같다. 조기상환 불발에 따른 발행회사 가의 해당 회차 지급 연기 효과는 확인된다. 집중 매도가 종가를 기준 아래로 낮췄는지, 주문 목적이 무엇이었는지, 발행회사의 최종 순이익이 있었는지는 불명이다. 별도 후속 자료가 없고 사건번호·당사자·혐의 범위를 대조할 수 없어 기존 검토 판단을 유지한다."
+        },
+        {
+          "title": "기초주식 종가 96,000원 미달에 따른 ELS 조기상환 불발",
+          "status": "검토 경고",
+          "reason": "경고 게시를 뒷받침한다. 제목은 ‘기초주식 종가 결정 구간의 집중 매도와 ELS 조기상환 불발, 해당 주문은 종가에 얼마나 영향을 미쳤나?’이다. 같은 평가일에 발행사 헤지 담당자의 기준가 미만 집중 매도와 기준보다 100원 낮은 종가가 관측됐다. 해당 주문의 가격 기여분, 주문 목적, 발행사의 순손익과 기초주식 주주의 손해액은 미확인이다."
+        },
+        {
+          "title": "종가 결정 구간의 집중 매도와 ELS 조기상환 불발",
+          "status": "검토 경고",
+          "reason": "검토 경고 제목은 ‘종가 결정 구간의 집중 매도와 ELS 조기상환 불발, 매도가 종가에 영향을 주었나?’이다. 발행회사 가의 헤지 담당자가 같은 평가일에 해당 기초주식을 상환 기준가 미만으로 집중 매도했고, 실제 종가는 기준보다 100원 낮아 조기상환이 불발됐다. 관측된 주문과 종가는 기초주식 주주의 가격 노출 경로와 발행회사의 조기상환금 미지급 경로를 검토할 근거가 된다. 매도가 없었다면 종가가 96,000원 이상이었을지, 주문에 조기상환 회피 목적이 있었는지, 손해가 얼마인지는 확인되지 않는다."
+        }
+      ],
+      "saved_signals": [
+        {
+          "status": "검토 경고",
+          "title": "기초주식 종가 96,000원 미달에 따른 ELS 조기상환 불발"
+        },
+        {
+          "status": "검토 경고",
+          "title": "종가 결정 구간의 집중 매도와 ELS 조기상환 불발"
+        },
+        {
+          "status": "근거 부족",
+          "title": "평가일 종가 96,000원 미달에 따른 ELS 조기상환 유예"
+        },
+        {
+          "status": "검토 경고",
+          "title": "ELS 조기상환 지급 이연 가설과 정상 델타헤지 설명"
+        }
+      ]
+    },
+    {
+      "phase": "역할 실패 격리 후 순차",
+      "model": "gpt-6.2-sol",
+      "revision": "be0a28e696f276d3b7711c5d39c2c961c2074f2776bea60165a60fed727be6e6",
+      "case": "OPT",
+      "cutoff": "2018-05-16",
+      "source": "https://file.scourt.go.kr/dcboard/1526431312387_094152.pdf",
+      "packet_hash": "f5f77a9482c6cc5a815349c3c53f06a4148be38d8a02602a577e47ab5917754a",
+      "evaluation": "비탐지",
+      "first_graph_seconds": 37.125,
+      "seconds": 243.188,
+      "timeout_retries": 0,
+      "alerts": 0,
+      "error": null,
+      "matched_paths": 0,
+      "edges": [
+        {
+          "source_label": "금융기관 가",
+          "relation": "benefits",
+          "target_label": "이익",
+          "quote": "금융기관 가와 금융기관 나의 담당자들은 주가지수가 하락하면 이익이 나는 장내파생상품 포지션을 보유했다. 이들은 같은 날 장 마감 동시호가 때 주식을 대량으로 매도했다. 해당 주가지수는 하락했고 두 금융기관은 파생상품 거래에서 이익을 얻었다."
+        },
+        {
+          "source_label": "금융기관 나",
+          "relation": "benefits",
+          "target_label": "이익",
+          "quote": "금융기관 나의 담당자들은 주가지수가 하락하면 이익이 나는 장내파생상품 포지션을 보유했다. 이들은 같은 날 장 마감 동시호가 때 주식을 대량으로 매도했다. 해당 주가지수는 하락했고 두 금융기관은 파생상품 거래에서 이익을 얻었다."
+        }
+      ],
+      "unique_filings_with_verified_alert": 0,
+      "stage": "완료",
+      "incomplete_roles": [],
+      "checks": [
+        {
+          "title": "장 마감 동시호가 매도와 지수 하락 시 파생상품 이익",
+          "status": "근거 부족",
+          "reason": "경고 게시를 보류한다. 두 금융기관의 장 마감 동시호가 대량매도, 지수 하락, 파생상품 거래이익은 확인된다. 매도 주문이 정산에 반영된 지수를 낮춰 이익을 늘렸는지와 발행회사 가 주주의 가격 노출은 확인되지 않는다. 가격 기여분, 주문 목적, 손해액을 판단하려면 당국이 확보할 수 있는 계좌별 주문·정정·취소·체결 기록과 주문 지시, 종목별 동시호가 주문장, 상품별 정산 산식·관측기간·청산 및 결제 내역을 대조해야 한다."
+        },
+        {
+          "title": "마감 동시호가 매도가 파생상품 이익을 늘렸을 가능성",
+          "status": "근거 부족",
+          "reason": "경고 게시를 보류한다. 두 기관 담당자의 마감 동시호가 대량매도와 두 기관의 파생상품 거래이익은 확인된다. 매도 주문이 지수 하락에 기여했는지, 그 하락분이 상품별 손익을 늘렸는지, 발행회사 가의 주가나 주주에게 영향이 있었는지는 불명이다. 현재 기록에는 가설과 양립할 수 없는 근거도 없다."
+        }
+      ],
+      "saved_signals": []
+    }
+  ],
+  "spc": {
+    "source": "https://kind.krx.co.kr/external/2026/04/28/000469/20260428001376/11324.htm",
+    "receipt": "20260428001376",
+    "source_sha256": "751551abb29129825f28a16ac359d7d64361295ce6c859c0016ca191166a2f77",
+    "read_after": {
+      "elapsed_seconds": 6.97,
+      "response": {
+        "representative": "김경진",
+        "manager": "김경진",
+        "largest_contributor": "원성준",
+        "reported_pct": "35.85",
+        "vehicle": "버덴트아우룸2호 투자조합"
+      }
+    },
+    "runs": {
+      "표 원문 발췌": {
+        "status": "미완료",
+        "elapsed_seconds": 496.11,
+        "first_graph_seconds": 254.56,
+        "spc_table_seconds": null,
+        "spc_stage": "공시 판독 대기",
+        "pipeline_model_spc_step_saved": false,
+        "checked_fields": {
+          "대표조합원·대표권": false,
+          "업무집행": false,
+          "최대출자자·공시지분35.85": false
+        },
+        "observed": [],
+        "calculated_economic_share": [],
+        "suspicious_percentage_assignment": [],
+        "warning_count": null,
+        "verified_warning_count": null,
+        "incomplete_roles": []
+      },
+      "좌표 추가·역할 종료 후 저장": {
+        "status": "미완료",
+        "elapsed_seconds": 555.33,
+        "first_graph_seconds": 22.33,
+        "spc_table_seconds": null,
+        "spc_stage": "공시 판독 대기",
+        "pipeline_model_spc_step_saved": false,
+        "checked_fields": {
+          "대표조합원·대표권": false,
+          "업무집행": false,
+          "최대출자자·공시지분35.85": false
+        },
+        "observed": [],
+        "calculated_economic_share": [],
+        "suspicious_percentage_assignment": [],
+        "warning_count": null,
+        "verified_warning_count": null,
+        "incomplete_roles": []
+      },
+      "좌표 우선 저장·수동으로 합친 원표 동봉": {
+        "status": "미완료",
+        "elapsed_seconds": 319.42,
+        "first_graph_seconds": 54.56,
+        "spc_table_seconds": 54.61,
+        "spc_stage": "미완료",
+        "pipeline_model_spc_step_saved": false,
+        "checked_fields": {
+          "대표조합원·대표권": true,
+          "업무집행": true,
+          "최대출자자·공시지분35.85": true
+        },
+        "observed": [
+          {
+            "actor": "김경진",
+            "relationship": "manages",
+            "target": "버덴트아우룸2호 투자조합",
+            "reported_pct": "",
+            "rate_kind": "미공개"
+          },
+          {
+            "actor": "김경진",
+            "relationship": "represents",
+            "target": "버덴트아우룸2호 투자조합",
+            "reported_pct": "",
+            "rate_kind": "미공개"
+          },
+          {
+            "actor": "원성준",
+            "relationship": "owns",
+            "target": "버덴트아우룸2호 투자조합",
+            "reported_pct": "35.85",
+            "rate_kind": "공시 지분"
+          }
+        ],
+        "calculated_economic_share": [],
+        "suspicious_percentage_assignment": [],
+        "warning_count": null,
+        "verified_warning_count": null,
+        "incomplete_roles": [
+          {
+            "role": "spc",
+            "branch": "spc",
+            "kind": "SourceError",
+            "reason": "spc 원문·형식 검증 2회 실패 · SPC 지분율과 양 끝에 대응하는 단일 원문 비율 확인 필요"
+          }
+        ]
+      },
+      "정상 운영 수집기 원행·좌표": {
+        "status": "완료",
+        "elapsed_seconds": 371.84,
+        "first_graph_seconds": 48.12,
+        "spc_table_seconds": 48.27,
+        "spc_stage": "검토 완료",
+        "pipeline_model_spc_step_saved": true,
+        "checked_fields": {
+          "대표조합원·대표권": true,
+          "업무집행": true,
+          "최대출자자·공시지분35.85": true
+        },
+        "observed": [
+          {
+            "actor": "김경진",
+            "relationship": "manages",
+            "target": "버덴트아우룸2호 투자조합",
+            "reported_pct": "",
+            "rate_kind": "미공개"
+          },
+          {
+            "actor": "김경진",
+            "relationship": "represents",
+            "target": "버덴트아우룸2호 투자조합",
+            "reported_pct": "",
+            "rate_kind": "미공개"
+          },
+          {
+            "actor": "원성준",
+            "relationship": "owns",
+            "target": "버덴트아우룸2호 투자조합",
+            "reported_pct": "35.85",
+            "rate_kind": "공시 지분"
+          }
+        ],
+        "calculated_economic_share": [],
+        "suspicious_percentage_assignment": [],
+        "warning_count": 0,
+        "verified_warning_count": 0,
+        "incomplete_roles": []
+      }
+    }
+  }
+}
