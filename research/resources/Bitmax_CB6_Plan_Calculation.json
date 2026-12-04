@@ -1,0 +1,61 @@
+{
+  "name": "Bitmax_CB6_2026_04_28_plan_scenario",
+  "source_url": "https://kind.krx.co.kr/external/2026/04/28/000469/20260428001376/11324.htm",
+  "document_date": "2026-04-28",
+  "analysis_date": "2026-12-03",
+  "status": "historical_plan_scenario_not_current_verified_terms",
+  "later_amendment_candidate": {
+    "receipt_id": "20261201000257",
+    "primary_document_status": "not_obtained"
+  },
+  "arithmetic": "Python Decimal precision 40; amounts in KRW base units; theoretical fractions before contractual rounding",
+  "old_principal_legs": [
+    {
+      "old_series": "CB2",
+      "principal_krw": "11850000000",
+      "old_conversion_price_krw": "5236",
+      "theoretical_old_conversion_shares": "2263177.998472116119174942704354469060351"
+    },
+    {
+      "old_series": "CB3",
+      "principal_krw": "14300000000",
+      "old_conversion_price_krw": "5704",
+      "theoretical_old_conversion_shares": "2507012.622720897615708274894810659186536"
+    },
+    {
+      "old_series": "CB4",
+      "principal_krw": "34700000000",
+      "old_conversion_price_krw": "9716",
+      "theoretical_old_conversion_shares": "3571428.571428571428571428571428571428571"
+    }
+  ],
+  "inputs": {
+    "planned_new_face_principal_krw": "61650000000",
+    "noncash_settlement_krw": "60850000000",
+    "planned_gross_new_cash_krw": "800000000",
+    "planned_old_CB4_cash_redemption_krw": "800000000",
+    "new_conversion_price_krw": "2612",
+    "reported_new_conversion_shares": "23602603",
+    "existing_shares_at_source_date": "10694360"
+  },
+  "outputs": {
+    "old_theoretical_shares_on_refinanced_principal": "8341619.192621585163454646170593699675458",
+    "new_theoretical_shares_on_same_principal": "23296324.65543644716692189892802450229709",
+    "share_multiplier_same_principal": "2.792782086725171049627030931947021744028",
+    "cash_fraction_of_new_face": "0.01297648012976480129764801297648012976480",
+    "new_shares_over_existing": "2.207014070968248684353247880191053976115",
+    "new_shares_over_existing_plus_new": "0.6881834697725276724939173185684108531709",
+    "conditional_net_cash_before_fees_krw": "0"
+  },
+  "conditions": [
+    "Actual payment and repayment completion are unverified.",
+    "Conditional net cash assumes both 800 million KRW legs occur in the same scope and excludes fees and other flows.",
+    "No claim of actual conversion, realized profit, loss or illegality.",
+    "Term amendments after the source date must be reconciled before current-state calculation.",
+    "This is not a complete fully diluted capitalization table."
+  ],
+  "checks": {
+    "face_equals_noncash_plus_cash": true,
+    "same_principal_comparison_excludes_cash_leg": true
+  }
+}

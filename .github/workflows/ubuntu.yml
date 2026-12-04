@@ -1,0 +1,29 @@
+name: Ubuntu disclosure research experiment
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt httpx
+      - run: python -m unittest discover -s tests -v
+      - run: python -m service.replay --output "$RUNNER_TEMP/replay.json"
+      - name: Verify service boots on an empty data directory
+        shell: bash
+        run: |
+          export KOSDAQ_DATA="$RUNNER_TEMP/disclosure-test"
+          python -m service > "$RUNNER_TEMP/service.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8873/v1/status
+          curl --fail --silent http://127.0.0.1:8873/v1/warnings
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-historical-replay
+          path: ${{ runner.temp }}/replay.json

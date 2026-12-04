@@ -1,0 +1,1326 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KOSDAQExtractionCandidatesV02",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "0.2"
+      ]
+    },
+    "document_version_id": {
+      "type": "string",
+      "description": "입력 envelope가 허용한 문서 버전 ID와 정확히 일치해야 한다."
+    },
+    "extraction_status": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "partial",
+        "no_relevant_content"
+      ]
+    },
+    "entity_mentions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityMention"
+      }
+    },
+    "instrument_mentions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/InstrumentMention"
+      }
+    },
+    "assertion_candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssertionCandidate"
+      }
+    },
+    "term_candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TermCandidate"
+      }
+    },
+    "event_candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EventCandidate"
+      }
+    },
+    "legal_status_candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LegalStatusCandidate"
+      }
+    },
+    "research_gaps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ResearchGap"
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ConflictCandidate"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "document_version_id",
+    "extraction_status",
+    "entity_mentions",
+    "instrument_mentions",
+    "assertion_candidates",
+    "term_candidates",
+    "event_candidates",
+    "legal_status_candidates",
+    "research_gaps",
+    "conflicts"
+  ],
+  "additionalProperties": false,
+  "description": "LLM의 단일 문서 추출 후보 계약. canonical fact, identity merge, 법적 확정 상태를 직접 기록하지 않는다.",
+  "$defs": {
+    "DateValue": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO8601 또는 원문 정밀도의 연도/연월. 확인하지 못하면 null."
+        },
+        "precision": {
+          "type": "string",
+          "enum": [
+            "unknown",
+            "year",
+            "month",
+            "day",
+            "minute",
+            "second"
+          ]
+        },
+        "basis": {
+          "type": "string",
+          "enum": [
+            "explicit",
+            "relative_date_requires_resolution",
+            "unknown"
+          ]
+        },
+        "source_text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "원문의 날짜 표현. 발표일을 사건 발생일로 복사하지 않는다."
+        }
+      },
+      "required": [
+        "value",
+        "precision",
+        "basis",
+        "source_text"
+      ],
+      "additionalProperties": false
+    },
+    "TimeContext": {
+      "type": "object",
+      "properties": {
+        "occurred_at": {
+          "$ref": "#/$defs/DateValue"
+        },
+        "observed_as_of": {
+          "$ref": "#/$defs/DateValue"
+        },
+        "valid_from": {
+          "$ref": "#/$defs/DateValue"
+        },
+        "valid_to": {
+          "$ref": "#/$defs/DateValue"
+        }
+      },
+      "required": [
+        "occurred_at",
+        "observed_as_of",
+        "valid_from",
+        "valid_to"
+      ],
+      "additionalProperties": false,
+      "description": "사건 발생일·관측 기준일·효력기간은 서로 다른 시각이다. 각각 정밀도를 보존한다."
+    },
+    "Identifier": {
+      "type": "object",
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "enum": [
+            "DART_CORP_CODE",
+            "KRX_STOCK_CODE",
+            "CORPORATE_REGISTRATION",
+            "BUSINESS_REGISTRATION",
+            "ISIN",
+            "OTHER"
+          ]
+        },
+        "value": {
+          "type": "string"
+        },
+        "issuer_or_jurisdiction": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "legal_entity",
+            "business_establishment",
+            "listed_security",
+            "instrument",
+            "unknown"
+          ]
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        }
+      },
+      "required": [
+        "namespace",
+        "value",
+        "issuer_or_jurisdiction",
+        "scope",
+        "evidence_span_ids"
+      ],
+      "additionalProperties": false
+    },
+    "EntityMention": {
+      "type": "object",
+      "properties": {
+        "mention_id": {
+          "type": "string",
+          "description": "이 응답 안에서 유일한 문서 로컬 ID."
+        },
+        "surface_name": {
+          "type": "string"
+        },
+        "entity_type": {
+          "type": "string",
+          "enum": [
+            "Person",
+            "LegalEntity",
+            "Partnership",
+            "Fund",
+            "PublicAuthority",
+            "Unknown"
+          ]
+        },
+        "identifiers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "candidate_canonical_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "제공된 후보 집합에 있는 ID만 제안 가능. 제안은 병합이 아니다."
+        },
+        "identity_status": {
+          "type": "string",
+          "enum": [
+            "unresolved",
+            "candidate_match",
+            "candidate_distinct"
+          ]
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        }
+      },
+      "required": [
+        "mention_id",
+        "surface_name",
+        "entity_type",
+        "identifiers",
+        "candidate_canonical_ids",
+        "identity_status",
+        "evidence_span_ids"
+      ],
+      "additionalProperties": false
+    },
+    "Amount": {
+      "type": "object",
+      "properties": {
+        "original_text": {
+          "type": "string"
+        },
+        "value_in_original_unit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "원문 표시 숫자. Decimal 문자열. 단위·부호·유효숫자는 서버에서 검사한다. float 사용 금지."
+        },
+        "currency": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "예: KRW, USD. 원문에서 확인되지 않으면 null."
+        },
+        "unit_multiplier": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "원문 금액을 통화 기본단위로 변환하는 배수. 억원은 100000000. Decimal 문자열. 단위·부호·유효숫자는 서버에서 검사한다. float 사용 금지."
+        },
+        "amount_in_currency_units": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "원문 숫자 × 배수. 서버 재계산과 일치해야 한다. Decimal 문자열. 단위·부호·유효숫자는 서버에서 검사한다. float 사용 금지."
+        },
+        "amount_kind": {
+          "type": "string",
+          "enum": [
+            "face_principal",
+            "issue_proceeds",
+            "cash_subscription",
+            "noncash_settlement",
+            "debt_setoff",
+            "repayment_cash",
+            "asset_purchase_price",
+            "carrying_value",
+            "fair_value",
+            "collateral_value",
+            "collateral_limit",
+            "interest_cash",
+            "redemption_premium",
+            "alleged_loss",
+            "alleged_illicit_gain",
+            "prosecutor_requested_fine",
+            "prosecutor_requested_confiscation",
+            "court_ordered_fine",
+            "court_ordered_confiscation",
+            "other",
+            "unknown"
+          ]
+        },
+        "measure_kind": {
+          "type": "string",
+          "enum": [
+            "stock",
+            "flow",
+            "commitment",
+            "valuation",
+            "allegation",
+            "unknown"
+          ]
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "entity_standalone",
+            "consolidated",
+            "fund",
+            "instrument",
+            "lot",
+            "transaction",
+            "unknown"
+          ]
+        },
+        "gross_net": {
+          "type": "string",
+          "enum": [
+            "gross",
+            "net",
+            "not_applicable",
+            "unknown"
+          ]
+        },
+        "missingness": {
+          "type": "string",
+          "enum": [
+            "present",
+            "not_disclosed",
+            "unreadable",
+            "ambiguous"
+          ]
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        }
+      },
+      "required": [
+        "original_text",
+        "value_in_original_unit",
+        "currency",
+        "unit_multiplier",
+        "amount_in_currency_units",
+        "amount_kind",
+        "measure_kind",
+        "scope",
+        "gross_net",
+        "missingness",
+        "evidence_span_ids"
+      ],
+      "additionalProperties": false
+    },
+    "ClaimObject": {
+      "type": "object",
+      "properties": {
+        "value_kind": {
+          "type": "string",
+          "enum": [
+            "entity_mention",
+            "instrument_mention",
+            "event_local_id",
+            "reference_list",
+            "amount",
+            "decimal",
+            "boolean",
+            "date",
+            "text",
+            "unknown"
+          ]
+        },
+        "reference_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "value_kind에 맞는 현재 응답의 로컬 ID."
+        },
+        "reference_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "reference_list일 때만 사용하는 문서 로컬 ID 목록."
+        },
+        "amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Amount"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decimal_value": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "주식수·지분율·가격 등 금액 객체로 표현하지 않은 수치. Decimal 문자열. 단위·부호·유효숫자는 서버에서 검사한다. float 사용 금지."
+        },
+        "boolean_value": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "date_value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "예: shares, percent, KRW_per_share."
+        },
+        "denominator_description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "지분율·주식 비율이면 분모 정의를 명시한다."
+        },
+        "text_value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "value_kind",
+        "reference_id",
+        "reference_ids",
+        "amount",
+        "decimal_value",
+        "boolean_value",
+        "date_value",
+        "unit",
+        "denominator_description",
+        "text_value"
+      ],
+      "additionalProperties": false,
+      "description": "value_kind와 필드의 일치는 서버의 상호배타 검증 대상이다."
+    },
+    "QualifierCandidate": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": [
+            "actual_consideration",
+            "allegation_case_id",
+            "allocated_principal",
+            "amount",
+            "anonymity_state",
+            "applicable_rule_version",
+            "asset_ids",
+            "authority_id",
+            "candidate_identity_id",
+            "case_id",
+            "charge_id",
+            "committed_amount",
+            "contract_right_id",
+            "contribution_amount",
+            "contribution_basis",
+            "corporate_action_id",
+            "counterevidence_ids",
+            "declared_only",
+            "definition_source",
+            "denominator_basis",
+            "denominator_shares",
+            "effective_context",
+            "event_id",
+            "evidence_ids",
+            "evidence_scope",
+            "execution_state",
+            "extinguishment_evidence_ids",
+            "face_balance",
+            "holder_id",
+            "hypothesis",
+            "identity_decision_id",
+            "instrument_id",
+            "instrument_lot_ids",
+            "lot_id",
+            "merge_authorized",
+            "new_lot_ids",
+            "numerator_basis",
+            "numerator_shares",
+            "observation_context",
+            "old_lot_ids",
+            "ownership_basis",
+            "partner_role",
+            "position_id",
+            "quantity",
+            "reason",
+            "relationship_basis",
+            "relationship_kind",
+            "report_id",
+            "reported_ratio",
+            "reporting_actor_id",
+            "reporting_entity_id",
+            "reporting_period",
+            "role",
+            "scenario",
+            "scope",
+            "settlement_leg_ids",
+            "shares",
+            "source_term_label",
+            "standard_version",
+            "supporting_evidence_ids",
+            "target_assertion_ids",
+            "temporal_context",
+            "term_version_id",
+            "transfer_price",
+            "underlying_issuer_id",
+            "unresolved_question_ids"
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/ClaimObject"
+        },
+        "temporal_context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeContext"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "temporal_context",
+        "evidence_span_ids"
+      ],
+      "additionalProperties": false,
+      "description": "predicate가 선택한 qualifier schema의 허용 필드·타입과 일치하는지 서버가 다시 검사한다. 누락 필수 한정자는 ResearchGap으로 남긴다."
+    },
+    "AssertionCandidate": {
+      "type": "object",
+      "properties": {
+        "candidate_id": {
+          "type": "string"
+        },
+        "subject_local_id": {
+          "type": "string"
+        },
+        "predicate": {
+          "type": "string",
+          "enum": [
+            "EQUITY_INTEREST",
+            "FUND_PARTICIPATION",
+            "SERVES_AS_DIRECTOR",
+            "REPRESENTS",
+            "MANAGES",
+            "HOLDS_INSTRUMENT",
+            "SUBSCRIBES_TO",
+            "EXCHANGED_FOR",
+            "DELEGATES_VOTING_TO",
+            "RELATED_PARTY_ACCOUNTING",
+            "SPECIALLY_RELATED_5PCT",
+            "CORPORATE_GROUP_AFFILIATION",
+            "INFERRED_COMMON_CONTROL",
+            "SAME_LEGAL_ENTITY",
+            "LEGAL_SUCCESSOR_OF",
+            "SUPPORTED_BY",
+            "CONTRADICTED_BY",
+            "SUPERSEDES",
+            "ASSET_PURCHASE_FROM",
+            "DECLARED_FINANCED_BY",
+            "CANCELS_TRANSFER_CONTRACT_FOR",
+            "OPTION_TRANSFER_TO",
+            "REPORTED_PARENT_OF",
+            "FACE_PRINCIPAL",
+            "OUTSTANDING_FACE_PRINCIPAL",
+            "CONVERSION_PRICE",
+            "COUPON_RATE",
+            "MATURITY_YIELD",
+            "MATURITY_DATE",
+            "CONVERSION_START",
+            "CONVERSION_END",
+            "CONVERSION_RATIO",
+            "REFIXING_FLOOR_PRICE",
+            "REFIXING_FLOOR_RATIO",
+            "PUT_START",
+            "CALL_START",
+            "REDEMPTION_RATE",
+            "INTEREST_PAYMENT_SCHEDULE",
+            "SHARES_HELD",
+            "VOTING_SHARES_OUTSTANDING",
+            "POTENTIAL_CONVERSION_SHARES",
+            "REPORTED_STOCK_EQUIVALENT_RATIO",
+            "BUSINESS_RATIONALE",
+            "EXTERNAL_VALUATION_DISCLOSED",
+            "DISPOSITION_PLAN",
+            "REPORTING_ALLOCATION_NOT_CASH",
+            "DEFENSE_STATEMENT",
+            "AUTHORITY_DESCRIBED_PATTERN",
+            "EVENT_SUMMARY",
+            "IDENTITY_CONTEXT",
+            "HAS_REPRESENTATIVE",
+            "HAS_ALIAS",
+            "HAS_FAMILY_RELATIONSHIP",
+            "HAS_INSTRUMENT_TERM",
+            "PARTICIPATES_IN_EVENT",
+            "HAS_REPORTED_AMOUNT",
+            "HAS_CASE_PARTY_STATUS",
+            "IS_JOINT_HOLDER_WITH",
+            "HAS_COLLATERAL_ROLE",
+            "HAS_REPORTED_OWNERSHIP",
+            "OTHER_REQUIRES_MAPPING"
+          ]
+        },
+        "object": {
+          "$ref": "#/$defs/ClaimObject"
+        },
+        "qualifier_schema_id": {
+          "type": "string",
+          "enum": [
+            "none",
+            "ownership",
+            "fund_participation",
+            "role",
+            "position",
+            "subscription",
+            "exchange",
+            "voting_mandate",
+            "accounting_related",
+            "specially_related",
+            "group_affiliation",
+            "control_hypothesis",
+            "identity_decision",
+            "corporate_action",
+            "evidence_scope",
+            "supersession",
+            "event_economic",
+            "event_relation",
+            "option_transfer",
+            "family_relationship",
+            "instrument_term",
+            "face_measurement",
+            "share_measurement",
+            "reported_ratio",
+            "narrative",
+            "boolean_observation",
+            "defense",
+            "authority_pattern",
+            "event_summary",
+            "identity_context",
+            "unmapped"
+          ]
+        },
+        "qualifiers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QualifierCandidate"
+          }
+        },
+        "time": {
+          "$ref": "#/$defs/TimeContext"
+        },
+        "assertion_mode": {
+          "type": "string",
+          "enum": [
+            "source_reports",
+            "source_denies",
+            "source_alleges",
+            "hypothesis"
+          ]
+        },
+        "polarity": {
+          "type": "string",
+          "enum": [
+            "affirmed",
+            "denied",
+            "uncertain"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "candidate"
+          ]
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        },
+        "source_wording": {
+          "type": "string",
+          "description": "주장을 지지하는 짧은 원문 표현 또는 간결한 요약. 새로운 사실을 추가하지 않는다."
+        },
+        "uncertainty": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "candidate_id",
+        "subject_local_id",
+        "predicate",
+        "object",
+        "qualifier_schema_id",
+        "qualifiers",
+        "time",
+        "assertion_mode",
+        "polarity",
+        "status",
+        "evidence_span_ids",
+        "source_wording",
+        "uncertainty"
+      ],
+      "additionalProperties": false
+    },
+    "InstrumentMention": {
+      "type": "object",
+      "properties": {
+        "instrument_local_id": {
+          "type": "string"
+        },
+        "issuer_mention_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "CB",
+            "BW",
+            "EB",
+            "BOND",
+            "EQUITY",
+            "WARRANT",
+            "OTHER",
+            "UNKNOWN"
+          ]
+        },
+        "series_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issue_date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "identifiers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        }
+      },
+      "required": [
+        "instrument_local_id",
+        "issuer_mention_id",
+        "kind",
+        "series_label",
+        "issue_date",
+        "identifiers",
+        "evidence_span_ids"
+      ],
+      "additionalProperties": false
+    },
+    "TermCandidate": {
+      "type": "object",
+      "properties": {
+        "term_local_id": {
+          "type": "string"
+        },
+        "instrument_local_id": {
+          "type": "string"
+        },
+        "term_name": {
+          "type": "string",
+          "enum": [
+            "face_principal",
+            "issue_price",
+            "conversion_price",
+            "conversion_floor",
+            "coupon_rate",
+            "maturity_yield",
+            "maturity_date",
+            "conversion_period",
+            "put_right",
+            "call_right",
+            "call_beneficiary",
+            "settlement_method",
+            "share_class",
+            "fractional_share_rule",
+            "other_requires_mapping"
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/ClaimObject"
+        },
+        "time": {
+          "$ref": "#/$defs/TimeContext"
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "candidate"
+          ]
+        }
+      },
+      "required": [
+        "term_local_id",
+        "instrument_local_id",
+        "term_name",
+        "value",
+        "time",
+        "evidence_span_ids",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "EventRole": {
+      "type": "object",
+      "properties": {
+        "entity_mention_id": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "issuer",
+            "subscriber",
+            "holder",
+            "transferor",
+            "transferee",
+            "payer",
+            "payee",
+            "debtor",
+            "creditor",
+            "pledger",
+            "collateral_issuer",
+            "option_beneficiary",
+            "defendant",
+            "prosecutor",
+            "court",
+            "regulator",
+            "victim",
+            "witness",
+            "other"
+          ]
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        }
+      },
+      "required": [
+        "entity_mention_id",
+        "role",
+        "evidence_span_ids"
+      ],
+      "additionalProperties": false
+    },
+    "SettlementLeg": {
+      "type": "object",
+      "properties": {
+        "leg_local_id": {
+          "type": "string"
+        },
+        "payer_mention_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "payee_mention_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instrument_local_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "settlement_type": {
+          "type": "string",
+          "enum": [
+            "cash",
+            "debt_setoff",
+            "debt_exchange",
+            "asset_in_kind",
+            "other",
+            "unknown"
+          ]
+        },
+        "amount": {
+          "$ref": "#/$defs/Amount"
+        },
+        "completion_state": {
+          "type": "string",
+          "enum": [
+            "proposed",
+            "contracted",
+            "scheduled",
+            "source_reports_completed",
+            "cancelled",
+            "unknown"
+          ]
+        },
+        "time": {
+          "$ref": "#/$defs/TimeContext"
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        }
+      },
+      "required": [
+        "leg_local_id",
+        "payer_mention_id",
+        "payee_mention_id",
+        "instrument_local_id",
+        "settlement_type",
+        "amount",
+        "completion_state",
+        "time",
+        "evidence_span_ids"
+      ],
+      "additionalProperties": false
+    },
+    "EventCandidate": {
+      "type": "object",
+      "properties": {
+        "event_local_id": {
+          "type": "string"
+        },
+        "event_type": {
+          "type": "string",
+          "enum": [
+            "issue_decision",
+            "terms_amendment",
+            "subscription",
+            "settlement",
+            "transfer",
+            "conversion_price_adjustment",
+            "conversion",
+            "issuer_reacquisition",
+            "redemption",
+            "registered_cancellation",
+            "resale",
+            "equity_issuance",
+            "share_consolidation",
+            "share_split",
+            "management_change",
+            "name_change",
+            "asset_purchase",
+            "loan",
+            "guarantee",
+            "collateral_creation",
+            "regulatory_action",
+            "investigation",
+            "indictment",
+            "prosecutor_request",
+            "court_ruling",
+            "appeal",
+            "finality_notice",
+            "other_requires_mapping"
+          ]
+        },
+        "instrument_local_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "participants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EventRole"
+          }
+        },
+        "time": {
+          "$ref": "#/$defs/TimeContext"
+        },
+        "lifecycle_state": {
+          "type": "string",
+          "enum": [
+            "proposed",
+            "contracted",
+            "scheduled",
+            "source_reports_occurred",
+            "withdrawn",
+            "unknown"
+          ]
+        },
+        "settlement_legs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SettlementLeg"
+          }
+        },
+        "supporting_candidate_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "candidate"
+          ]
+        }
+      },
+      "required": [
+        "event_local_id",
+        "event_type",
+        "instrument_local_ids",
+        "participants",
+        "time",
+        "lifecycle_state",
+        "settlement_legs",
+        "supporting_candidate_ids",
+        "evidence_span_ids",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "LegalStatusCandidate": {
+      "type": "object",
+      "properties": {
+        "case_reference_text": {
+          "type": "string"
+        },
+        "subject_mention_id": {
+          "type": "string"
+        },
+        "charge_text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "혐의별 원문 표현. 사건 전체 결과를 각 당사자에 복사하지 않는다."
+        },
+        "party_role": {
+          "type": "string",
+          "enum": [
+            "suspect",
+            "defendant",
+            "victim",
+            "witness",
+            "other",
+            "unknown"
+          ]
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "reported_allegation",
+            "investigation",
+            "regulator_referral",
+            "indictment",
+            "prosecutor_request",
+            "first_instance",
+            "appeal",
+            "supreme_court",
+            "finality",
+            "unknown"
+          ]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "no_outcome",
+            "conviction",
+            "acquittal",
+            "dismissal",
+            "partial",
+            "remand",
+            "unknown"
+          ]
+        },
+        "finality": {
+          "type": "string",
+          "enum": [
+            "reported_final",
+            "nonfinal",
+            "unknown"
+          ]
+        },
+        "court_record_verification": {
+          "type": "string",
+          "enum": [
+            "not_verified"
+          ]
+        },
+        "time": {
+          "$ref": "#/$defs/TimeContext"
+        },
+        "requested_or_ordered_amounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Amount"
+          }
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "candidate"
+          ]
+        }
+      },
+      "required": [
+        "case_reference_text",
+        "subject_mention_id",
+        "charge_text",
+        "party_role",
+        "stage",
+        "outcome",
+        "finality",
+        "court_record_verification",
+        "time",
+        "requested_or_ordered_amounts",
+        "evidence_span_ids",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "ResearchGap": {
+      "type": "object",
+      "properties": {
+        "gap_id": {
+          "type": "string"
+        },
+        "target_local_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "question": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "missing_document",
+            "identity_ambiguity",
+            "amount_conflict",
+            "time_conflict",
+            "later_amendment",
+            "legal_status_unverified",
+            "unsupported_inference",
+            "other"
+          ]
+        },
+        "suggested_source_family": {
+          "type": "string",
+          "enum": [
+            "DART",
+            "KIND",
+            "FSC_FSS",
+            "COURT",
+            "COMPANY",
+            "NEWS",
+            "OTHER"
+          ]
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        }
+      },
+      "required": [
+        "gap_id",
+        "target_local_ids",
+        "question",
+        "reason",
+        "suggested_source_family",
+        "evidence_span_ids"
+      ],
+      "additionalProperties": false
+    },
+    "ConflictCandidate": {
+      "type": "object",
+      "properties": {
+        "conflict_id": {
+          "type": "string"
+        },
+        "local_candidate_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "type": "string"
+        },
+        "possible_scope_explanation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "수집기가 입력으로 제공한 EvidenceSpan ID만 사용한다. 서버가 동일 문서 버전 및 실제 지지 여부를 확인한다."
+        }
+      },
+      "required": [
+        "conflict_id",
+        "local_candidate_ids",
+        "description",
+        "possible_scope_explanation",
+        "evidence_span_ids"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

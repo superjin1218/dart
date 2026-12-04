@@ -1,0 +1,86 @@
+import tempfile
+import unittest
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import yaml
+
+from service import replay, research
+
+
+class ReplayTests(unittest.TestCase):
+    def test_skill_export_links_only_registered_sources(self):
+        patterns=research.catalogue("patterns")
+        self.assertGreaterEqual(len(patterns),101)
+        self.assertEqual(len(patterns),len({p["question"] for p in patterns}))
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            replay.export_skills(root)
+            for p in patterns:
+                body=(root/p["id"].lower()/"SKILL.md").read_text(encoding="utf-8")
+                meta=yaml.safe_load(body.split("---",2)[1])
+                self.assertEqual(meta["name"],p["id"].lower())
+                for item in ("interest","evidence","counter"):
+                    self.assertIn(p[item],body)
+                self.assertIn(replay.sources()[p["source"]]["url"],body)
+
+    def test_masked_disclosures_and_calculations(self):
+        observations={k:replay.run_case(k) for k in replay.FIXTURES}
+        self.assertEqual(observations["BM6"]["fact_checks"]["old_principal"],"608.5")
+        self.assertEqual(observations["KY"]["fact_checks"]["difference"],"-395860")
+        self.assertEqual(observations["ELS"]["fact_checks"]["difference"],"-100")
+        self.assertTrue(all(row["alerts"] is None for row in observations.values()))
+        self.assertNotIn("무혐의",replay.FIXTURES["IL1"][2])
+        with self.assertRaises(ValueError):
+            replay.fact_checks("IL1",replay.FIXTURES["IL1"][2]+" 무혐의")
+
+    def test_unresolved_outcome_and_mismatched_scenario(self):
+        unrelated=[{"status":"검토 경고","details":{"scenario":"신주 발행 조건"}}]
+        self.assertEqual(replay.score("ELS",unrelated)[0],"시나리오 불일치")
+        self.assertEqual(replay.score("KY",unrelated)[0],"외부 정답 미부여")
+        self.assertEqual(replay.score("IL1",unrelated)[0],"경고 발생·오탐 후보")
+        supported=[{"status":"검토 경고","details":{"scenario":"종가 하락과 조기상환 무산"}}]
+        self.assertEqual(replay.score("ELS",supported)[0],"후속 판단과 시나리오 부합")
+
+    def test_different_inputs_cannot_be_compared(self):
+        base={"mode":"live","model":"m","backend":"codex","selection":["KY"],"fixtures":"abc",
+              "results":[{"case":"KY","evaluation":"외부 정답 미부여","alerts":1}]}
+        self.assertEqual(replay.compare(base,base)[0]["before_alerts"],1)
+        with self.assertRaises(ValueError):
+            replay.compare(base,{**base,"fixtures":"other"})
+        with self.assertRaises(ValueError):
+            replay.compare(base,{**base,"mode":"audit"})
+
+    def test_real_court_inputs_pass_through_warning_storage(self):
+        from service import agents
+        def recorded(prompt,schema,check,*,backend):
+            role=prompt.splitlines()[0].split("=")[1]
+            payload=json.loads(prompt.splitlines()[-1])
+            if role=="graph":
+                return {"edges":[]}
+            if role in ("ownership","contract","cash"):
+                return {"observations":[]}
+            if role=="alternative":
+                return {"scenarios":[]}
+            sample=payload["current"][0]
+            cite={"quote":sample["body"],"evidence_id":sample["id"]}
+            if role=="downside":
+                return {"scenarios":[dict(title="ELS 종가와 조기상환",beneficiary="발행회사 가",instrument="ELS",
+                    scenario="종가 하락으로 조기상환 무산",impact="투자자 상환 지연",alternative="델타헤지",
+                    pattern_id="신규",**cite)]}
+            return dict(verdict="supported",reason="원문 대조 경로 실험",alternative="델타헤지 가능성 검토",
+                        conditions=[dict(label=k,state="충족",finding=k,**cite) for k in agents.CONDITIONS],**cite)
+        with patch.object(replay.model,"call",side_effect=recorded):
+            result=replay.run_case("ELS",live=True)
+        self.assertEqual(result["alerts"],1)
+        self.assertEqual(result["evaluation"],"후속 판단과 시나리오 부합")
+
+    def test_regression_gate_requires_both_directions(self):
+        positive={"case":"ELS","before":"후속 판단과 시나리오 부합","after":"후속 판단과 시나리오 부합",
+                  "before_alerts":1,"after_alerts":1}
+        negative={"case":"IL1","before":"경고 없음·후속 처분 부합","after":"경고 없음·후속 처분 부합",
+                  "before_alerts":0,"after_alerts":0}
+        self.assertEqual(replay.comparison_gate([positive]),"판정 자료 부족")
+        self.assertEqual(replay.comparison_gate([positive,negative]),"재생 표본 회귀 없음")
+        self.assertEqual(replay.comparison_gate([positive,{**negative,"after":"경고 발생·오탐 후보"}]),"회귀 발견")

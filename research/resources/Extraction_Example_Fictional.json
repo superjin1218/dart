@@ -1,0 +1,22 @@
+{
+  "schema_version": "0.2",
+  "document_version_id": "fictional-doc-v1",
+  "extraction_status": "partial",
+  "entity_mentions": [],
+  "instrument_mentions": [],
+  "assertion_candidates": [],
+  "term_candidates": [],
+  "event_candidates": [],
+  "legal_status_candidates": [],
+  "research_gaps": [
+    {
+      "gap_id": "gap-001",
+      "target_local_ids": [],
+      "question": "가상 예시: 원문 표가 누락되어 금액 추출을 보류한다.",
+      "reason": "missing_document",
+      "suggested_source_family": "KIND",
+      "evidence_span_ids": []
+    }
+  ],
+  "conflicts": []
+}

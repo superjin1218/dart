@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>공시연구소 · 공시와 이익 관계</title><link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script></head>
+<body>
+<aside id="side"><div class="brand"><b class="mark" aria-hidden="true"><i></i><i></i><i></i></b><div>공시연구소<small>KOSPI · KOSDAQ</small></div></div>
+<nav aria-label="조사 메뉴"><button data-tab="warnings" class="active"><i>⚑</i>경고</button><button data-tab="network"><i>⌘</i>관계 탐색</button><button data-tab="money"><i>₩</i>자금·증권 원장</button><button data-tab="market"><i>▤</i>공시 수집</button><button data-tab="evidence"><i>▧</i>자료·누락 대조</button><button data-tab="ask"><i>↗</i>근거 질의</button><button data-tab="catalogue"><i>≡</i>사례·스킬</button></nav>
+<div class="sidefoot"><span class="dot"></span>로컬 워크스페이스<small>코스피 · 코스닥</small></div></aside>
+<main><header><span>조사 워크스페이스 <b>/</b> <strong id="crumb">경고</strong></span><span id="clock"></span></header>
+<div class="page"><div class="intro"><div><div class="kicker" id="kicker">검증</div><h1 id="heading">경고</h1><p id="desc">근거가 확인된 시나리오와 후속 공시에서 달라진 판단을 확인합니다.</p></div><button class="light" id="reset" data-act="reset">비트맥스로 이동 ↗</button></div>
+<div id="notice" role="status" aria-live="polite"></div><div id="screen" aria-busy="true"><div class="panel pad">조사 기록을 불러오는 중…</div></div>
+</div></main>
+<dialog id="dialog"><div class="dialogtop"><strong id="dialogtitle"></strong><button data-act="close" aria-label="창 닫기">×</button></div><div id="dialogbody"></div></dialog>
+<script defer src="/static/flow.js"></script><script defer src="/static/inspect.js"></script><script defer src="/static/workspace.js"></script></body></html>

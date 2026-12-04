@@ -1,0 +1,2226 @@
+primitive_types:
+  EntityId: 네임스페이스를 포함한 불변 내부 식별자
+  DecimalString: 부동소수점 대신 정밀 십진 문자열
+  DateOrTimestamp: ISO-8601 값과 정밀도 및 시간대를 별도 기록
+  CurrencyCode: ISO-4217 통화코드; 비통화 자산 단위는 별도 Unit 사용
+  Unit: shares 또는 원문 단위 및 통화 스케일
+  EvidenceRef: EvidenceSpan.id 참조
+  AssertionRef: Assertion.id 참조
+  DocumentRef: DocumentVersion.id 참조
+  SourceRef: source_refs의 키 또는 수집 문서 ID
+  NullableReason:
+    values:
+    - not_disclosed
+    - not_found_in_scope
+    - inaccessible
+    - not_applicable
+    - conflicting
+    - awaiting_completion
+    - identity_unresolved
+    - unknown
+    rule: null을 0·false·관계없음으로 바꾸지 않는다.
+value_objects:
+  TypedIdentifier:
+    required:
+    - scheme
+    - value
+    - issuing_authority
+    - scope
+    - verification_state
+    fields:
+      scheme:
+        type: enum
+        values:
+        - dart_corp_code
+        - corporate_registration_number
+        - business_registration_number
+        - stock_code
+        - isin
+        - lei
+        - registry_local_id
+        - legacy_local_id
+      value:
+        type: string
+      issuing_authority:
+        type: string
+      jurisdiction:
+        type: string
+        nullable: true
+      scope:
+        type: map
+        fields:
+          target_kind:
+            type: string
+          exchange_or_registry:
+            type: string
+            nullable: true
+          security_class:
+            type: string
+            nullable: true
+          valid_from:
+            type: DateOrTimestamp
+            nullable: true
+          valid_to:
+            type: DateOrTimestamp
+            nullable: true
+      verification_state:
+        type: identity_state
+      evidence_ids:
+        type: list[EvidenceRef]
+    constraints:
+    - 종목코드는 특정 시장·증권·기간의 식별자이며 사람 또는 영구 법인 ID와 같지 않다.
+    - 사업자등록번호와 법인등록번호를 동일 scheme으로 저장하지 않는다.
+    - 조합·해외법인에 없는 식별자를 추정하여 만들지 않는다.
+  TemporalContext:
+    required:
+    - occurred_at_precision
+    - observed_as_of_precision
+    - valid_time_precision
+    - publication_time_precision
+    - recorded_at
+    fields:
+      valid_from:
+        type: DateOrTimestamp
+        nullable: true
+      valid_to:
+        type: DateOrTimestamp
+        nullable: true
+      valid_time_precision:
+        type: enum
+        values:
+        - instant
+        - day
+        - month
+        - year
+        - interval
+        - unknown
+      published_at:
+        type: DateOrTimestamp
+        nullable: true
+      publication_time_precision:
+        type: enum
+        values:
+        - instant
+        - day
+        - month
+        - year
+        - unknown
+      available_at:
+        type: DateOrTimestamp
+        nullable: true
+      available_at_basis:
+        type: string
+        nullable: true
+      first_seen_at:
+        type: DateOrTimestamp
+        nullable: true
+      recorded_at:
+        type: DateOrTimestamp
+        database_field: recorded_from
+      record_closed_at:
+        type: DateOrTimestamp
+        nullable: true
+        database_field: recorded_to
+      timezone:
+        type: string
+        default: Asia/Seoul
+      occurred_at:
+        type: DateOrTimestamp
+        nullable: true
+        description: 거래·행위·절차가 발생했다고 기록된 시점; 추출일과 구분
+      occurred_at_precision:
+        type: enum
+        values:
+        - instant
+        - day
+        - month
+        - year
+        - interval
+        - unknown
+      observed_as_of:
+        type: DateOrTimestamp
+        nullable: true
+        description: 잔액·지분·직위 등 관측값의 기준 시점; 공시일과 구분
+      observed_as_of_precision:
+        type: enum
+        values:
+        - instant
+        - day
+        - month
+        - year
+        - interval
+        - unknown
+    constraints:
+    - 거래 발생일·공시일·수집일을 구분한다.
+    - 날짜만 있는 공시에서 장중 시각을 만들어내지 않는다.
+    - 과거의 사건을 나중에 확인한 문서는 과거 탐지 snapshot에 소급 삽입하지 않는다.
+    - valid_time과 recorded_time을 보존하고 point-in-time 검색은 publication availability도
+      제한한다.
+    - 발생일·관측기준일·유효기간이 다르면 각각 보존한다.
+    - recorded_at/record_closed_at과 recorded_from/recorded_to는 동일 transaction-time
+      축의 API명·저장명 매핑이며 별개 시간축이 아니다.
+    field_semantics:
+      occurred_at: 사건 발생시점
+      observed_as_of: 관측 기준시점
+      valid_from_and_valid_to: 주장 또는 조건의 유효기간
+      published_at: 문서 공개시점
+      recorded_at: MD·DB의 recorded_from에 대응
+      record_closed_at: MD·DB의 recorded_to에 대응
+  MoneyValue:
+    required:
+    - original_text
+    - value_original
+    - scale
+    - value_base
+    - currency
+    - amount_type
+    - measurement_basis
+    - temporal_context
+    fields:
+      currency:
+        type: CurrencyCode
+      scale:
+        type: DecimalString
+        description: 원문 단위에서 기본 통화단위로의 배수; 환율과는 별개
+      amount_type:
+        type: enum
+        values:
+        - face_principal
+        - outstanding_external_face
+        - issuer_held_uncancelled_face
+        - issue_consideration
+        - cash_subscription_inflow
+        - noncash_subscription
+        - setoff_consideration
+        - debt_exchange_consideration
+        - cash_redemption_outflow
+        - acquisition_price
+        - fair_value
+        - carrying_amount
+        - collateral_appraisal_value
+        - collateral_limit
+        - coupon_interest
+        - redemption_premium
+        - option_transfer_price
+        - fees
+        - net_available_liquidity_change
+        - alleged_illicit_gain
+        - adjudicated_recovery
+      measurement_basis:
+        type: enum
+        values:
+        - flow
+        - stock
+        - commitment
+        - estimate
+        - valuation
+        - limit
+      gross_or_net:
+        type: enum
+        values:
+        - gross
+        - net
+        - not_applicable
+        - unknown
+      accounting_scope:
+        type: enum
+        values:
+        - separate
+        - consolidated
+        - entity_transaction
+        - unknown
+      temporal_context:
+        type: TemporalContext
+      evidence_ids:
+        type: list[EvidenceRef]
+      fx_conversion:
+        type: map
+        nullable: true
+        description: 환율·기준일·출처·원통화 금액
+      missing_reason:
+        type: NullableReason
+        nullable: true
+      original_text:
+        type: string
+        nullable: true
+        description: 금액·괄호·통화·원문 단위를 포함한 출처 표기; 계산 생성값이면 null 및 derivation 필수
+      value_original:
+        type: DecimalString
+        nullable: true
+        description: 원문 단위로 파싱한 수치; 쉼표 제거 전 문자열은 original_text에 보존
+      value_base:
+        type: DecimalString
+        nullable: true
+        description: currency 기본 단위로 정규화한 금액
+      derivation_assertion_ids:
+        type: list[AssertionRef]
+    constraints:
+    - value_base = value_original * scale을 Decimal 계산으로 검증한다.
+    - 규모 단위 변환에 환율을 섞지 않는다; 통화 변환은 fx_conversion에 원금액·환율·시점·출처를 보존한다.
+    - value_original 또는 value_base가 null이면 missing_reason을 기록하고 산술식의 결과를 생성하지 않는다.
+    - 계산에서 생성된 금액은 scale=1, value_original=value_base로 저장할 수 있으며 원문 부재와 derivation을
+      명시한다.
+    - 기존 MoneyValue.value는 원문 단위 확인 전 value_base로 무조건 복사하지 않는다.
+  ShareValue:
+    required:
+    - quantity
+    - issuer_id
+    - security_class
+    - share_basis_date
+    - quantity_type
+    fields:
+      quantity:
+        type: DecimalString
+      issuer_id:
+        type: EntityId
+      security_class:
+        type: string
+      share_basis_date:
+        type: DateOrTimestamp
+      quantity_type:
+        type: enum
+        values:
+        - issued
+        - treasury
+        - voting_outstanding
+        - held_actual
+        - potential_conversion
+        - reported_stock_equivalent
+        - tradeable_free_float
+      corporate_action_adjustment_ids:
+        type: list[EntityId]
+      evidence_ids:
+        type: list[EvidenceRef]
+    constraints:
+    - 주식등 대량보유 비율과 현재 의결권을 구분한다.
+    - 자기주식 제외 주식수와 일반 투자자가 거래할 수 있는 free float는 다른 개념이다.
+  ParticipantRole:
+    required:
+    - actor_id
+    - role
+    fields:
+      actor_id:
+        type: EntityId
+      role:
+        type: enum
+        values:
+        - issuer
+        - subscriber
+        - holder
+        - seller
+        - buyer
+        - payer
+        - payee
+        - lender
+        - borrower
+        - pledgor
+        - pledgee
+        - guarantor
+        - beneficiary
+        - trustee
+        - general_partner
+        - limited_partner
+        - delegate
+        - delegator
+        - victim
+        - suspect
+        - defendant
+        - witness
+        - regulator
+      valid_time:
+        type: TemporalContext
+      evidence_ids:
+        type: list[EvidenceRef]
+  UnitPriceValue:
+    required:
+    - value_original
+    - scale
+    - value_base
+    - currency
+    - per_unit
+    - temporal_context
+    fields:
+      original_text:
+        type: string
+        nullable: true
+      value_original:
+        type: DecimalString
+        nullable: true
+      scale:
+        type: DecimalString
+      value_base:
+        type: DecimalString
+        nullable: true
+      currency:
+        type: CurrencyCode
+      per_unit:
+        type: string
+        description: share 또는 계약에 정의된 증권 단위
+      share_basis_date:
+        type: DateOrTimestamp
+        nullable: true
+      temporal_context:
+        type: TemporalContext
+      evidence_ids:
+        type: list[EvidenceRef]
+      missing_reason:
+        type: NullableReason
+        nullable: true
+    constraints:
+    - value_base=value_original*scale; KRW_per_share를 KRW 총액으로 저장하지 않는다.
+    - 전환가액은 CorporateAction 기준과 TermVersion 유효기간을 함께 확인한다.
+  RateValue:
+    required:
+    - value
+    - unit
+    - rate_kind
+    fields:
+      value:
+        type: DecimalString
+        nullable: true
+      unit:
+        type: enum
+        values:
+        - percent
+        - decimal_ratio
+      rate_kind:
+        type: enum
+        values:
+        - coupon
+        - maturity_yield
+        - conversion_ratio
+        - ownership_ratio
+        - refix_floor_ratio
+        - redemption_rate
+        - other
+      compounding:
+        type: string
+        nullable: true
+      day_count_basis:
+        type: string
+        nullable: true
+      accrual_start:
+        type: DateOrTimestamp
+        nullable: true
+      evidence_ids:
+        type: list[EvidenceRef]
+      missing_reason:
+        type: NullableReason
+        nullable: true
+    constraints:
+    - 원문 3퍼센트는 value=3, unit=percent로 표현하며 decimal_ratio=0.03과 혼동하지 않는다.
+classes:
+  Actor:
+    required:
+    - id
+    - actor_kind
+    - names
+    - identifiers
+    - identity_state
+    fields:
+      id:
+        type: EntityId
+      actor_kind:
+        type: enum
+        values:
+        - Person
+        - LegalEntity
+        - Partnership
+        - Fund
+        - Authority
+        - AnonymousActor
+        - UnresolvedActor
+      names:
+        type: list[Alias]
+      identifiers:
+        type: list[TypedIdentifier]
+      identity_state:
+        type: identity_state
+      case_participations:
+        type: list[CaseParticipation]
+      legacy_ids:
+        type: list[map]
+    constraints:
+    - 회사 역할인 SPC와 법적 형태를 별도 필드로 둔다.
+    - 같은 사람의 사건별 역할은 CaseParticipation으로 표현한다.
+  Alias:
+    required:
+    - label
+    - alias_kind
+    - temporal_context
+    fields:
+      label:
+        type: string
+      alias_kind:
+        type: enum
+        values:
+        - legal_name
+        - former_legal_name
+        - trading_name
+        - abbreviation
+        - transliteration
+        - reported_alias
+      temporal_context:
+        type: TemporalContext
+      evidence_ids:
+        type: list[EvidenceRef]
+  IdentityCandidate:
+    required:
+    - id
+    - left_id
+    - right_id
+    - proposed_relation
+    - identity_state
+    - supporting_evidence
+    - contradicting_evidence
+    fields:
+      id:
+        type: EntityId
+      left_id:
+        type: EntityId
+      right_id:
+        type: EntityId
+      proposed_relation:
+        type: enum
+        values:
+        - possible_same_actor
+        - possible_alias
+        - legal_successor
+        - unrelated_namesake
+      identity_state:
+        type: identity_state
+      supporting_evidence:
+        type: list[EvidenceRef]
+      contradicting_evidence:
+        type: list[EvidenceRef]
+      resolver_version:
+        type: string
+      decision_reason:
+        type: string
+        nullable: true
+    constraints:
+    - 동일 이름·유사 회사명만으로 same_as를 만들지 않는다.
+    - 같은 주소·대표·공시 문맥은 보조 근거이며 독립적인 식별자를 대신하지 않는다.
+    - 합병 승계와 단순 상호변경은 서로 다른 관계다.
+    - 익명 사례의 A사는 다른 사건의 A사와 동일한 Actor가 아니다.
+  SourceDocument:
+    required:
+    - id
+    - source_type
+    - canonical_url
+    - publisher
+    - access_state
+    fields:
+      id:
+        type: EntityId
+      source_type:
+        type: assertion_origin
+      canonical_url:
+        type: string
+      publisher:
+        type: string
+      external_receipt_id:
+        type: string
+        nullable: true
+      document_family_id:
+        type: EntityId
+      access_state:
+        type: source_access
+      independence_family_id:
+        type: EntityId
+        description: 보도자료 전재·기사 복제의 근거 중복집계 방지
+  DocumentVersion:
+    required:
+    - id
+    - document_id
+    - temporal_context
+    - content_hash_status
+    - preservation_status
+    fields:
+      id:
+        type: EntityId
+      document_id:
+        type: EntityId
+      temporal_context:
+        type: TemporalContext
+      supersedes_version_id:
+        type: EntityId
+        nullable: true
+      raw_object_uri:
+        type: string
+        nullable: true
+      sha256:
+        type: string
+        nullable: true
+      content_hash_status:
+        type: enum
+        values:
+        - computed
+        - not_available
+      preservation_status:
+        type: enum
+        values:
+        - raw_preserved
+        - text_preserved
+        - link_only
+      parser_version:
+        type: string
+        nullable: true
+    constraints:
+    - 정정공시는 별도 버전으로 보존한다.
+    - 새 버전의 미확보를 이전 버전 조건 불변으로 해석하지 않는다.
+  EvidenceSpan:
+    required:
+    - id
+    - document_version_id
+    - locator
+    - evidence_kind
+    - scope
+    fields:
+      id:
+        type: EntityId
+      document_version_id:
+        type: DocumentRef
+      locator:
+        type: map
+        fields:
+          section:
+            type: string
+            nullable: true
+          page:
+            type: integer
+            nullable: true
+          table_id:
+            type: string
+            nullable: true
+          row_key:
+            type: string
+            nullable: true
+          column_key:
+            type: string
+            nullable: true
+          char_start:
+            type: integer
+            nullable: true
+          char_end:
+            type: integer
+            nullable: true
+          xml_xpath:
+            type: string
+            nullable: true
+      evidence_kind:
+        type: enum
+        values:
+        - direct_text
+        - table_cell
+        - footnote
+        - official_image
+        - paraphrase_only
+      scope:
+        type: string
+        description: 무엇을 뒷받침하고 무엇을 확인하지 못하는지
+      source_text:
+        type: string
+        nullable: true
+      checked_by:
+        type: string
+        nullable: true
+      checked_at:
+        type: DateOrTimestamp
+        nullable: true
+    constraints:
+    - 요약문만 있는 span은 원문 인용 근거로 승격하지 않는다.
+    - 금액의 단위·표 제목·각주가 필요한 경우 함께 보존한다.
+  Assertion:
+    required:
+    - id
+    - subject_id
+    - predicate
+    - object
+    - origin
+    - temporal_context
+    - extraction_state
+    - verification_level
+    - information_state
+    - evidence_ids
+    - qualifiers
+    - polarity
+    fields:
+      id:
+        type: EntityId
+      subject_id:
+        type: EntityId
+      predicate:
+        type: string
+        registry_union:
+        - predicates
+        - attribute_registry
+        description: 관계 및 속성 레지스트리 중 하나에 등록된 키; 미등록 값은 quarantine
+      object:
+        type: tagged_union
+        variants:
+          entity_reference:
+            fields:
+              entity_id:
+                type: EntityId
+          money:
+            fields:
+              value:
+                type: MoneyValue
+          shares:
+            fields:
+              value:
+                type: ShareValue
+          scalar:
+            fields:
+              value:
+                type: string | boolean | DecimalString | DateOrTimestamp
+                nullable: true
+              datatype:
+                type: enum
+                values:
+                - string
+                - boolean
+                - decimal
+                - date_or_timestamp
+              unit:
+                type: string
+                nullable: true
+          unit_price:
+            fields:
+              value:
+                type: UnitPriceValue
+          rate:
+            fields:
+              value:
+                type: RateValue
+      case_scope_ids:
+        type: list[EntityId]
+      reporting_actor_id:
+        type: EntityId
+        nullable: true
+      origin:
+        type: assertion_origin
+      temporal_context:
+        type: TemporalContext
+      extraction_state:
+        type: extraction_state
+      verification_level:
+        type: verification_level
+      information_state:
+        type: information_state
+      execution_state:
+        type: execution_state
+        nullable: true
+      evidence_ids:
+        type: list[EvidenceRef]
+      counterevidence_ids:
+        type: list[EvidenceRef]
+      supersedes_assertion_ids:
+        type: list[AssertionRef]
+      contradicts_assertion_ids:
+        type: list[AssertionRef]
+      derivation:
+        type: map
+        nullable: true
+        fields:
+          input_assertion_ids:
+            type: list[AssertionRef]
+          formula_id:
+            type: string
+          code_version:
+            type: string
+          assumptions:
+            type: list[string]
+      extraction_model_run_id:
+        type: EntityId
+        nullable: true
+      qualifiers:
+        type: predicate_qualified_map
+        schema_registry: qualifier_schemas
+        discriminator: predicate
+        selection: 해당 predicates 또는 attribute_registry 엔트리의 qualifier_schema
+        allow_unregistered_keys: false
+        description: 원문이 제공한 맥락 수치·역할·대상·분모·이행상태를 typed fields로 보존
+      polarity:
+        type: enum
+        values:
+        - affirmed
+        - denied
+        - uncertain
+        description: 기재의 긍정·부정·불확실성; 진실 여부 또는 유죄 여부와 별개
+    constraints:
+    - object는 정확히 한 variant만 사용한다.
+    - 숫자·관계·법적 단계에 대한 assertion은 직접 근거 또는 결정론적 derivation을 가진다.
+    - document가 관계를 부인하는 문장을 긍정 관계로 추출하지 않는다.
+    - source_text_matched를 guilty 또는 verified_money_transfer로 변환하지 않는다.
+    - predicate의 qualifier_schema가 요구하는 타입과 필수 키를 qualifiers에서 검증한다.
+    - 부정 주장도 원문 근거와 함께 보존하며 긍정 관계로 투영하지 않는다.
+    - polarity=denied는 해당 문서가 부인했다는 의미이고 원래 혐의의 법적 기각을 뜻하지 않는다.
+    - required qualifier를 확보하지 못하면 candidate 상태와 ResearchGap을 유지한다.
+  SecurityInstrument:
+    required:
+    - id
+    - issuer_id
+    - instrument_kind
+    - identifiers
+    - identity_key
+    fields:
+      id:
+        type: EntityId
+      issuer_id:
+        type: EntityId
+      instrument_kind:
+        type: enum
+        values:
+        - ConvertibleBond
+        - BondWithWarrants
+        - ExchangeableBond
+        - OrdinaryShare
+        - PreferredShare
+        - Warrant
+        - Loan
+        - OtherDebt
+      series:
+        type: string
+        nullable: true
+      issue_date:
+        type: DateOrTimestamp
+        nullable: true
+      identifiers:
+        type: list[TypedIdentifier]
+      identity_key:
+        type: string
+        description: issuer·kind·series·issue_date와 확인된 ISIN으로 식별
+      term_assertion_ids:
+        type: list[AssertionRef]
+      predecessor_instrument_ids:
+        type: list[EntityId]
+      lifecycle_event_ids:
+        type: list[EntityId]
+      lot_ids:
+        type: list[EntityId]
+      term_version_ids:
+        type: list[EntityId]
+      current_terms_complete:
+        type: boolean
+    constraints:
+    - 회차만 같은 서로 다른 발행사의 CB를 병합하지 않는다.
+    - 현재 전환가·만기·옵션은 최신 검증 term assertion으로 계산한다.
+  Asset:
+    required:
+    - id
+    - asset_kind
+    - description
+    - identity_state
+    fields:
+      id:
+        type: EntityId
+      asset_kind:
+        type: enum
+        values:
+        - security_reference
+        - digital_asset
+        - real_estate
+        - deposit
+        - receivable
+        - operating_asset
+        - other
+        - unknown
+      description:
+        type: string
+      instrument_id:
+        type: EntityId
+        nullable: true
+      quantity:
+        type: DecimalString
+        nullable: true
+      unit:
+        type: string
+        nullable: true
+      identity_state:
+        type: identity_state
+      valuation_assertion_ids:
+        type: list[AssertionRef]
+      ownership_assertion_ids:
+        type: list[AssertionRef]
+      evidence_ids:
+        type: list[EvidenceRef]
+    constraints:
+    - 증권을 자산으로 표현할 때 동일 instrument_id를 참조하며 새 증권으로 복제하지 않는다.
+    - 가상자산 단가·거래가격·평가가격의 기준시각을 구분한다.
+  ContractRight:
+    required:
+    - id
+    - right_kind
+    - instrument_ids
+    - temporal_context
+    - evidence_ids
+    fields:
+      id:
+        type: EntityId
+      right_kind:
+        type: enum
+        values:
+        - conversion
+        - warrant_exercise
+        - exchange
+        - call_option
+        - put_option
+        - collateral_enforcement
+        - voting_mandate
+        - guarantee_claim
+      instrument_ids:
+        type: list[EntityId]
+      grantor_ids:
+        type: list[EntityId]
+      holder_id:
+        type: EntityId
+        nullable: true
+      designated_holder_state:
+        type: enum
+        values:
+        - specified
+        - issuer_may_designate
+        - not_disclosed
+        - unknown
+      temporal_context:
+        type: TemporalContext
+      exercise_terms_assertions:
+        type: list[AssertionRef]
+      transfer_price:
+        type: MoneyValue
+        nullable: true
+      evidence_ids:
+        type: list[EvidenceRef]
+  TransactionEvent:
+    required:
+    - id
+    - event_type
+    - participants
+    - temporal_context
+    - execution_state
+    - assertion_ids
+    fields:
+      id:
+        type: EntityId
+      event_type:
+        type: string
+        description: lifecycle_events 또는 거래 유형 사전의 값
+      participants:
+        type: list[ParticipantRole]
+      instrument_ids:
+        type: list[EntityId]
+      temporal_context:
+        type: TemporalContext
+      execution_state:
+        type: execution_state
+      assertion_ids:
+        type: list[AssertionRef]
+      evidence_ids:
+        type: list[EvidenceRef]
+      settlement_leg_ids:
+        type: list[EntityId]
+      linked_event_ids:
+        type: list[EntityId]
+      event_fingerprint:
+        type: string
+        nullable: true
+      lot_allocation_ids:
+        type: list[EntityId]
+      legacy_payload:
+        type: map
+        nullable: true
+        rule_eligible: false
+        description: 원본 EVENT_RECORD dict의 보존본; typed fields와 assertions로 변환하기 전 직접
+          산술·추론 금지
+    constraints:
+    - 같은 거래를 양쪽 회사 공시로 수집해도 경제적 이벤트는 중복 집계하지 않는다.
+    - 동시 발생과 동일 금액만으로 동일 거래를 확정하지 않는다.
+  SettlementLeg:
+    required:
+    - id
+    - event_id
+    - payer_id
+    - payee_id
+    - money_value
+    - consideration_kind
+    - execution_state
+    - proof_level
+    fields:
+      id:
+        type: EntityId
+      event_id:
+        type: EntityId
+      payer_id:
+        type: EntityId
+        nullable: true
+      payee_id:
+        type: EntityId
+        nullable: true
+      money_value:
+        type: MoneyValue
+      consideration_kind:
+        type: enum
+        values:
+        - cash
+        - setoff
+        - debt_exchange
+        - contribution_in_kind
+        - securities_delivery
+        - mixed
+        - unknown
+      execution_state:
+        type: execution_state
+      proof_level:
+        type: verification_level
+      extinguished_instrument_id:
+        type: EntityId
+        nullable: true
+      received_instrument_id:
+        type: EntityId
+        nullable: true
+      earmarked_use_event_id:
+        type: EntityId
+        nullable: true
+      bank_trace_available:
+        type: boolean
+      evidence_ids:
+        type: list[EvidenceRef]
+    constraints:
+    - 상계·대용납입을 현금 입금으로 계산하지 않는다.
+    - 지급인이 미공개이면 과거 보유자 이름을 추정하여 채우지 않는다.
+    - 신규현금 유입과 그 현금으로 예정된 구채무 상환을 별도 leg로 저장한다.
+  CollateralArrangement:
+    required:
+    - id
+    - secured_obligation_id
+    - collateral_asset_ids
+    - pledgor_ids
+    - pledgee_ids
+    - temporal_context
+    fields:
+      id:
+        type: EntityId
+      secured_obligation_id:
+        type: EntityId
+      collateral_asset_ids:
+        type: list[EntityId]
+      pledgor_ids:
+        type: list[EntityId]
+      pledgee_ids:
+        type: list[EntityId]
+      obligation_borrower_id:
+        type: EntityId
+      temporal_context:
+        type: TemporalContext
+      priority_rank:
+        type: integer
+        nullable: true
+      secured_limit:
+        type: MoneyValue
+        nullable: true
+      release_or_replacement_event_ids:
+        type: list[EntityId]
+      evidence_ids:
+        type: list[EvidenceRef]
+    constraints:
+    - 담보물인 CB의 발행사와 담보가 보장하는 채무의 발행사·차입자를 구분한다.
+    - 담보 교체를 신규 담보와 중복 합산하지 않는다.
+  OwnershipObservation:
+    required:
+    - id
+    - holder_id
+    - issuer_id
+    - ownership_basis
+    - temporal_context
+    - assertion_ids
+    fields:
+      id:
+        type: EntityId
+      holder_id:
+        type: EntityId
+      issuer_id:
+        type: EntityId
+      ownership_basis:
+        type: enum
+        values:
+        - legal_title
+        - economic_interest
+        - partnership_contribution
+        - present_voting_right
+        - delegated_voting_right
+        - reported_stock_equivalent
+        - alleged_beneficial_ownership
+      numerator_shares:
+        type: ShareValue
+        nullable: true
+      denominator_shares:
+        type: ShareValue
+        nullable: true
+      reported_ratio:
+        type: DecimalString
+        nullable: true
+      temporal_context:
+        type: TemporalContext
+      assertion_ids:
+        type: list[AssertionRef]
+    constraints:
+    - LP 출자율을 기초 상장사의 직접 의결권으로 대체하지 않는다.
+    - 의결권 위임은 대상 발행사를 반드시 명시한다.
+  EnforcementCase:
+    required:
+    - id
+    - case_namespace
+    - authority_id
+    - public_case_identity_state
+    fields:
+      id:
+        type: EntityId
+      case_namespace:
+        type: string
+      authority_id:
+        type: EntityId
+      official_case_number:
+        type: string
+        nullable: true
+      public_case_identity_state:
+        type: enum
+        values:
+        - named
+        - anonymized
+        - mixed
+        - unknown
+      participation_ids:
+        type: list[EntityId]
+      proceeding_event_ids:
+        type: list[EntityId]
+  CaseParticipation:
+    required:
+    - id
+    - case_id
+    - actor_id
+    - role
+    - evidence_ids
+    fields:
+      id:
+        type: EntityId
+      case_id:
+        type: EntityId
+      actor_id:
+        type: EntityId
+      role:
+        type: enum
+        values:
+        - suspect
+        - defendant
+        - sanctioned_entity
+        - alleged_controller
+        - victim
+        - witness
+        - complainant
+        - authority
+        - unrelated_reference
+        - unknown
+      evidence_ids:
+        type: list[EvidenceRef]
+  Charge:
+    required:
+    - id
+    - case_id
+    - alleged_conduct_type
+    - description
+    - evidence_ids
+    fields:
+      id:
+        type: EntityId
+      case_id:
+        type: EntityId
+      alleged_conduct_type:
+        type: string
+      description:
+        type: string
+      legal_provision:
+        type: string
+        nullable: true
+      legal_provision_effective_date:
+        type: DateOrTimestamp
+        nullable: true
+      alleged_conduct_period:
+        type: TemporalContext
+      evidence_ids:
+        type: list[EvidenceRef]
+  ProceedingEvent:
+    required:
+    - id
+    - case_id
+    - subject_participation_id
+    - charge_id
+    - procedural_stage
+    - charge_outcome
+    - finality
+    - temporal_context
+    - evidence_ids
+    fields:
+      id:
+        type: EntityId
+      case_id:
+        type: EntityId
+      subject_participation_id:
+        type: EntityId
+      charge_id:
+        type: EntityId
+      alleged_conduct_type:
+        type: enum
+        values:
+        - price_manipulation
+        - fraudulent_trading
+        - insider_trading
+        - market_disruption
+        - disclosure_violation
+        - accounting_violation
+        - embezzlement
+        - breach_of_trust
+        - other
+        - unspecified
+      procedural_stage:
+        type: procedural_stage
+      charge_outcome:
+        type: charge_outcome
+      finality:
+        type: finality
+      temporal_context:
+        type: TemporalContext
+      originating_authority:
+        type: EntityId
+      requested_sentence:
+        type: string
+        nullable: true
+      imposed_sentence:
+        type: string
+        nullable: true
+      appeal_or_review_state:
+        type: string
+        nullable: true
+      defense_assertion_ids:
+        type: list[AssertionRef]
+      evidence_ids:
+        type: list[EvidenceRef]
+    constraints:
+    - 구형은 선고와 다르다.
+    - 일부 혐의 무죄를 사건 전체 무죄 또는 반대로 전파하지 않는다.
+    - 판결 선고만으로 확정 여부를 추정하지 않는다.
+  ResearchGap:
+    required:
+    - id
+    - question
+    - missing_reason
+    - required_evidence
+    - state
+    fields:
+      id:
+        type: EntityId
+      question:
+        type: string
+      missing_reason:
+        type: NullableReason
+      required_evidence:
+        type: list[string]
+      searched_scope:
+        type: string
+      state:
+        type: enum
+        values:
+        - open
+        - resolved
+        - unavailable
+        - superseded
+  RiskFinding:
+    required:
+    - id
+    - subject_id
+    - as_of
+    - motif_id
+    - rule_version
+    - priority
+    - evidence_quality
+    - confirmed_assertion_ids
+    - counterevidence_ids
+    - missing_evidence
+    - coverage
+    - legal_conclusion
+    fields:
+      id:
+        type: EntityId
+      subject_id:
+        type: EntityId
+      as_of:
+        type: DateOrTimestamp
+      motif_id:
+        type: string
+      rule_version:
+        type: string
+      priority:
+        type: risk_priority
+      evidence_quality:
+        type: evidence_quality
+      confirmed_assertion_ids:
+        type: list[AssertionRef]
+      hypothesis_assertion_ids:
+        type: list[AssertionRef]
+      counterevidence_ids:
+        type: list[EvidenceRef]
+      alternative_explanations:
+        type: list[string]
+      missing_evidence:
+        type: list[EntityId]
+      graph_path_assertion_ids:
+        type: list[AssertionRef]
+      metric_ids:
+        type: list[EntityId]
+      coverage:
+        type: map
+        description: 조사기간·문서수·원문확보율·필수필드·정정최신성·미확인 주체
+      legal_conclusion:
+        type: enum
+        values:
+        - not_determined
+      action:
+        type: enum
+        values:
+        - monitor
+        - expand_research
+        - analyst_review
+        - insufficient_data
+  MetricObservation:
+    required:
+    - id
+    - formula_id
+    - value
+    - as_of
+    - scenario
+    - input_assertion_ids
+    - assumptions
+    - code_version
+    fields:
+      id:
+        type: EntityId
+      formula_id:
+        type: string
+      value:
+        type: DecimalString
+        nullable: true
+      unit:
+        type: string
+      as_of:
+        type: DateOrTimestamp
+      scenario:
+        type: string
+      input_assertion_ids:
+        type: list[AssertionRef]
+      assumptions:
+        type: list[string]
+      code_version:
+        type: string
+      incomplete_reason:
+        type: NullableReason
+        nullable: true
+  GraphProjectionEdge:
+    required:
+    - id
+    - source_id
+    - target_id
+    - predicate
+    - assertion_ids
+    - projection_version
+    fields:
+      id:
+        type: EntityId
+      source_id:
+        type: EntityId
+      target_id:
+        type: EntityId
+      predicate:
+        type: string
+      assertion_ids:
+        type: list[AssertionRef]
+      projection_version:
+        type: string
+    constraints:
+    - 화면 간선은 원본 근거가 아니며 assertion에서 재생성한다.
+    - 현재 canonical projection과 과거 snapshot·가설 projection을 분리한다.
+  InstrumentLot:
+    required:
+    - id
+    - instrument_id
+    - created_by_event_id
+    - original_face
+    - allocation_ids
+    - lot_identity_state
+    fields:
+      id:
+        type: EntityId
+      instrument_id:
+        type: EntityId
+      created_by_event_id:
+        type: EntityId
+      parent_lot_ids:
+        type: list[EntityId]
+      original_face:
+        type: MoneyValue
+      denomination:
+        type: MoneyValue
+        nullable: true
+      allocation_ids:
+        type: list[EntityId]
+      lot_identity_state:
+        type: enum
+        values:
+        - document_identified
+        - reconstructed_from_disclosures
+        - unresolved
+      evidence_ids:
+        type: list[EvidenceRef]
+    constraints:
+    - 권면 lot과 현재 보유자별 Position을 구분한다.
+    - 식별 불가능한 보유물량은 임의의 실제 전자등록 단위로 꾸미지 않고 reconstructed lot으로 관리한다.
+    - 부분행사·부분상환은 해당 lot의 principal allocation으로 기록하며 잔액을 삭제하지 않는다.
+  SecurityPosition:
+    required:
+    - id
+    - instrument_id
+    - lot_id
+    - holder_id
+    - position_basis
+    - position_bucket
+    - observed_context
+    - face_balance
+    - evidence_ids
+    fields:
+      id:
+        type: EntityId
+      instrument_id:
+        type: EntityId
+      lot_id:
+        type: EntityId
+      holder_id:
+        type: EntityId
+        nullable: true
+      position_basis:
+        type: enum
+        values:
+        - legal_title
+        - custodial_title
+        - reported_beneficial_interest
+        - unresolved
+      position_bucket:
+        type: enum
+        values:
+        - external_holder
+        - issuer_held_uncancelled
+        - terminated
+        - unknown
+      observed_context:
+        type: TemporalContext
+      face_balance:
+        type: MoneyValue
+      quantity:
+        type: ShareValue
+        nullable: true
+      encumbrance_ids:
+        type: list[EntityId]
+      deriving_allocation_ids:
+        type: list[EntityId]
+      evidence_ids:
+        type: list[EvidenceRef]
+      verification_level:
+        type: verification_level
+    constraints:
+    - 잔액은 observed_as_of 기준 snapshot이며 현재 잔액이라고 상시 표시하지 않는다.
+    - 명의보유와 실질소유 주장은 두 Position을 만들어 중복 보유 합산하지 않고 소유 관점을 연결한다.
+    - 담보 제공은 보통 채권 소유권 감소 자체를 뜻하지 않으므로 CollateralArrangement로 연결한다.
+  EventLotAllocation:
+    required:
+    - id
+    - event_id
+    - instrument_id
+    - lot_id
+    - allocation_group_id
+    - allocation_kind
+    - allocated_face
+    - execution_state
+    - evidence_ids
+    fields:
+      id:
+        type: EntityId
+      event_id:
+        type: EntityId
+      instrument_id:
+        type: EntityId
+      lot_id:
+        type: EntityId
+      allocation_group_id:
+        type: EntityId
+      allocation_kind:
+        type: enum
+        values:
+        - issuance
+        - transfer
+        - conversion
+        - redemption
+        - issuer_reacquisition
+        - issuer_resale
+        - cancellation
+        - exchange_out
+        - exchange_in
+        - lot_split
+        - position_reclassification
+      from_position_id:
+        type: EntityId
+        nullable: true
+      to_position_id:
+        type: EntityId
+        nullable: true
+      allocated_face:
+        type: MoneyValue
+      created_share_quantity:
+        type: ShareValue
+        nullable: true
+      term_version_id:
+        type: EntityId
+        nullable: true
+      paired_allocation_ids:
+        type: list[EntityId]
+      settlement_leg_ids:
+        type: list[EntityId]
+      execution_state:
+        type: execution_state
+      temporal_context:
+        type: TemporalContext
+      evidence_ids:
+        type: list[EvidenceRef]
+    constraints:
+    - allocated_face는 비음수 권면 배분액이며 지급대금·장부가액과 구분한다.
+    - 같은 transfer의 from/to를 순증가 두 건으로 계산하지 않는다.
+    - 완료된 배분액은 직전 가용 position 원금을 초과할 수 없다.
+    - 계획 allocation은 실현잔액에 반영하지 않고 계획 scenario ledger에만 반영한다.
+    - 부분전환의 새 주식수는 해당 부분원금과 그 시점 TermVersion을 사용한다.
+    - 교환 out/in은 같은 allocation_group_id로 연결하고 신구 권면 차이·현금차액·수수료를 SettlementLeg로 대사한다.
+  TermVersion:
+    required:
+    - id
+    - instrument_id
+    - version_number
+    - temporal_context
+    - term_assertions
+    - selection_status
+    - evidence_ids
+    fields:
+      id:
+        type: EntityId
+      instrument_id:
+        type: EntityId
+      version_number:
+        type: integer
+      temporal_context:
+        type: TemporalContext
+      supersedes_term_version_id:
+        type: EntityId
+        nullable: true
+      amendment_event_id:
+        type: EntityId
+        nullable: true
+      document_version_ids:
+        type: list[DocumentRef]
+      term_assertions:
+        type: map[attribute_registry_key, list[AssertionRef]]
+      inherited_assertion_ids:
+        type: list[AssertionRef]
+      selection_status:
+        type: enum
+        values:
+        - latest_verified_as_of
+        - superseded
+        - pending_unread_amendment
+        - partial
+        - conflicting
+      evidence_ids:
+        type: list[EvidenceRef]
+    constraints:
+    - 전환가·금리·만기·전환기간·풋콜 조항을 독립 assertion으로 저장하고 묶음으로 버전을 관리한다.
+    - 부분 정정에서 변경되지 않은 조건을 상속할 때 원래 assertion의 출처와 유효기간을 보존한다.
+    - 현재보다 늦은 공개의 조건을 과거 계산에 적용하지 않는다.
+    - 새 정정의 존재만 확인되고 원문 미확보이면 current_terms_complete=false이며 이전 조건을 현재 확정값으로 표시하지
+      않는다.
+    - term_assertions의 키는 attribute_registry에 등록되어야 한다.
+    - 해당 묶음에 연결된 각 term Assertion의 qualifiers.term_version_id가 TermVersion.id를 참조한다.
+predicates:
+  EQUITY_INTEREST:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: ownership
+  FUND_PARTICIPATION:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: fund_participation
+  SERVES_AS_DIRECTOR:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: role
+  REPRESENTS:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: role
+  MANAGES:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: role
+  HOLDS_INSTRUMENT:
+    domain: Actor
+    range: SecurityInstrument
+    object_variant: entity_reference
+    qualifier_schema: position
+  SUBSCRIBES_TO:
+    domain: Actor
+    range: SecurityInstrument
+    object_variant: entity_reference
+    qualifier_schema: subscription
+  EXCHANGED_FOR:
+    domain: SecurityInstrument
+    range: SecurityInstrument
+    object_variant: entity_reference
+    qualifier_schema: exchange
+  DELEGATES_VOTING_TO:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: voting_mandate
+  RELATED_PARTY_ACCOUNTING:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: accounting_related
+  SPECIALLY_RELATED_5PCT:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: specially_related
+  CORPORATE_GROUP_AFFILIATION:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: group_affiliation
+  INFERRED_COMMON_CONTROL:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: control_hypothesis
+  SAME_LEGAL_ENTITY:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: identity_decision
+  LEGAL_SUCCESSOR_OF:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: corporate_action
+  SUPPORTED_BY:
+    domain: Assertion
+    range: EvidenceSpan
+    object_variant: entity_reference
+    qualifier_schema: evidence_scope
+  CONTRADICTED_BY:
+    domain: Assertion
+    range: EvidenceSpan
+    object_variant: entity_reference
+    qualifier_schema: evidence_scope
+  SUPERSEDES:
+    domain: Assertion
+    range: Assertion
+    object_variant: entity_reference
+    qualifier_schema: supersession
+  ASSET_PURCHASE_FROM:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: event_economic
+  DECLARED_FINANCED_BY:
+    domain: TransactionEvent
+    range: SecurityInstrument
+    object_variant: entity_reference
+    qualifier_schema: event_relation
+  CANCELS_TRANSFER_CONTRACT_FOR:
+    domain: TransactionEvent
+    range: SecurityInstrument
+    object_variant: entity_reference
+    qualifier_schema: event_relation
+  OPTION_TRANSFER_TO:
+    domain: TransactionEvent | ProceedingEvent
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: option_transfer
+  REPORTED_PARENT_OF:
+    domain: Actor
+    range: Actor
+    object_variant: entity_reference
+    qualifier_schema: family_relationship
+status_axes:
+  extraction_state:
+    values:
+    - candidate
+    - schema_validated
+    - evidence_checked
+    - reviewer_accepted
+    - rejected
+  source_access:
+    values:
+    - link_only
+    - snippet_only
+    - partial_text
+    - full_text
+    - unavailable
+  assertion_origin:
+    values:
+    - issuer_disclosure
+    - holder_disclosure
+    - company_explanation
+    - regulator_statement
+    - prosecutor_statement
+    - court_document
+    - news_report
+    - reported_defense
+    - deterministic_calculation
+    - analyst_hypothesis
+  verification_level:
+    values:
+    - unverified
+    - source_link_only
+    - source_text_matched
+    - cross_document_reconciled
+    - independently_corroborated
+    rule: source_text_matched는 기재 대조이며 실제 지급·위법성의 독립 확인이 아니다.
+  execution_state:
+    values:
+    - proposed
+    - decided
+    - contracted
+    - scheduled
+    - completed_as_disclosed
+    - independently_verified_completion
+    - partially_completed_as_disclosed
+    - amended
+    - cancelled_as_disclosed
+    - failed_as_disclosed
+    - unknown
+  information_state:
+    values:
+    - active
+    - superseded
+    - contradicted
+    - retracted
+    - incomplete
+    - unresolved
+  identity_state:
+    values:
+    - anonymous
+    - unresolved
+    - candidate_match
+    - context_identified
+    - registry_verified
+    - manually_confirmed
+    - rejected_match
+  procedural_stage:
+    values:
+    - media_allegation
+    - public_investigation_announced
+    - regulator_finding
+    - referred_to_prosecutor
+    - complaint_filed
+    - indicted
+    - prosecution_sentence_requested
+    - trial_judgment
+    - appeal_judgment
+    - remanded
+    - final_judgment
+    - investigation_closed
+    - disposition_cancelled
+    - unknown
+  charge_outcome:
+    values:
+    - not_determined
+    - alleged
+    - no_charge
+    - dismissed
+    - acquitted
+    - convicted
+    - mixed
+    - withdrawn
+    - overturned
+    - unknown
+  finality:
+    values:
+    - non_final
+    - final_confirmed
+    - appeal_pending
+    - unknown
+  risk_priority:
+    values:
+    - low
+    - medium
+    - high
+    - insufficient_data
+  evidence_quality:
+    values:
+    - strong_for_claim
+    - partial
+    - weak
+    - conflicting
+    - unavailable
+  confidence_rule: 추출 확신·동일인 확신·근거 품질·경제적 위험·법적 결과를 한 점수로 합치지 않는다.
+qualifier_schemas:
+  none:
+    required: []
+    fields: {}
+    constraints: []
+  ownership:
+    required:
+    - ownership_basis
+    - underlying_issuer_id
+    - temporal_context
+    fields:
+      ownership_basis:
+        type: string
+      holder_id:
+        type: EntityId
+        nullable: true
+      underlying_issuer_id:
+        type: EntityId
+      reported_ratio:
+        type: RateValue
+        nullable: true
+      numerator_shares:
+        type: ShareValue
+        nullable: true
+      denominator_shares:
+        type: ShareValue
+        nullable: true
+      position_id:
+        type: EntityId
+        nullable: true
+      temporal_context:
+        type: TemporalContext
+    constraints: []
+  fund_participation:
+    required:
+    - partner_role
+    - contribution_basis
+    - temporal_context
+    fields:
+      partner_role:
+        type: string
+      contribution_basis:
+        type: string
+      reported_ratio:
+        type: RateValue
+        nullable: true
+      contribution_amount:
+        type: MoneyValue
+        nullable: true
+      temporal_context:
+        type: TemporalContext
+    constraints: []
+  role:
+    required:
+    - role
+    - temporal_context
+    fields:
+      role:
+        type: string
+      temporal_context:
+        type: TemporalContext
+    constraints: []
+  position:
+    required:
+    - temporal_context
+    fields:
+      position_id:
+        type: EntityId
+        nullable: true
+      instrument_lot_ids:
+        type: list[EntityId]
+      face_balance:
+        type: MoneyValue
+        nullable: true
+      quantity:
+        type: ShareValue
+        nullable: true
+      temporal_context:
+        type: TemporalContext
+    constraints: []
+  subscription:
+    required:
+    - event_id
+    - execution_state
+    fields:
+      event_id:
+        type: EntityId
+      committed_amount:
+        type: MoneyValue
+        nullable: true
+      actual_consideration:
+        type: MoneyValue
+        nullable: true
+      execution_state:
+        type: execution_state
+      settlement_leg_ids:
+        type: list[EntityId]
+    constraints: []
+  exchange:
+    required:
+    - event_id
+    - execution_state
+    fields:
+      event_id:
+        type: EntityId
+      allocated_principal:
+        type: MoneyValue
+        nullable: true
+      old_lot_ids:
+        type: list[EntityId]
+      new_lot_ids:
+        type: list[EntityId]
+      extinguishment_evidence_ids:
+        type: list[EvidenceRef]
+      execution_state:
+        type: execution_state
+    constraints: []
+  voting_mandate:
+    required:
+    - underlying_issuer_id
+    - temporal_context
+    fields:
+      underlying_issuer_id:
+        type: EntityId
+      shares:
+        type: ShareValue
+        nullable: true
+      contract_right_id:
+        type: EntityId
+        nullable: true
+      temporal_context:
+        type: TemporalContext
+    constraints: []
+  accounting_related:
+    required:
+    - reporting_entity_id
+    - standard_version
+    - reporting_period
+    fields:
+      reporting_entity_id:
+        type: EntityId
+      standard_version:
+        type: string
+      reporting_period:
+        type: TemporalContext
+      evidence_ids:
+        type: list[EvidenceRef]
+    constraints: []
+  specially_related:
+    required:
+    - report_id
+    - relationship_basis
+    - temporal_context
+    fields:
+      report_id:
+        type: DocumentRef
+      relationship_basis:
+        type: string
+      applicable_rule_version:
+        type: string
+      temporal_context:
+        type: TemporalContext
+    constraints: []
+  group_affiliation:
+    required:
+    - definition_source
+    - temporal_context
+    fields:
+      definition_source:
+        type: SourceRef
+      temporal_context:
+        type: TemporalContext
+    constraints: []
+  control_hypothesis:
+    required:
+    - hypothesis
+    - supporting_evidence_ids
+    fields:
+      hypothesis:
+        type: string
+      supporting_evidence_ids:
+        type: list[EvidenceRef]
+      counterevidence_ids:
+        type: list[EvidenceRef]
+      unresolved_question_ids:
+        type: list[EntityId]
+    constraints: []
+  identity_decision:
+    required:
+    - identity_decision_id
+    fields:
+      identity_decision_id:
+        type: EntityId
+    constraints: []
+  corporate_action:
+    required:
+    - corporate_action_id
+    fields:
+      corporate_action_id:
+        type: EntityId
+      evidence_ids:
+        type: list[EvidenceRef]
+    constraints: []
+  evidence_scope:
+    required:
+    - scope
+    fields:
+      scope:
+        type: string
+    constraints: []
+  supersession:
+    required:
+    - reason
+    - temporal_context
+    fields:
+      reason:
+        type: string
+      temporal_context:
+        type: TemporalContext
+    constraints: []
+  event_economic:
+    required:
+    - event_id
+    - execution_state
+    fields:
+      event_id:
+        type: EntityId
+      amount:
+        type: MoneyValue
+        nullable: true
+      asset_ids:
+        type: list[EntityId]
+      execution_state:
+        type: execution_state
+      declared_only:
+        type: boolean
+    constraints: []
+  event_relation:
+    required:
+    - event_id
+    - execution_state
+    fields:
+      event_id:
+        type: EntityId
+      execution_state:
+        type: execution_state
+      evidence_scope:
+        type: string
+        nullable: true
+    constraints: []
+  option_transfer:
+    required:
+    - event_id
+    - execution_state
+    fields:
+      event_id:
+        type: EntityId
+      contract_right_id:
+        type: EntityId
+        nullable: true
+      allegation_case_id:
+        type: EntityId
+        nullable: true
+      transfer_price:
+        type: MoneyValue
+        nullable: true
+      execution_state:
+        type: execution_state
+    constraints: []
+  family_relationship:
+    required:
+    - relationship_kind
+    - temporal_context
+    fields:
+      relationship_kind:
+        type: string
+      temporal_context:
+        type: TemporalContext
+    constraints: []
+  instrument_term:
+    required:
+    - term_version_id
+    - effective_context
+    fields:
+      term_version_id:
+        type: EntityId
+      effective_context:
+        type: TemporalContext
+      contract_right_id:
+        type: EntityId
+        nullable: true
+      source_term_label:
+        type: string
+        nullable: true
+    constraints: []
+  face_measurement:
+    required:
+    - execution_state
+    - observation_context
+    fields:
+      term_version_id:
+        type: EntityId
+        nullable: true
+      event_id:
+        type: EntityId
+        nullable: true
+      lot_id:
+        type: EntityId
+        nullable: true
+      position_id:
+        type: EntityId
+        nullable: true
+      execution_state:
+        type: execution_state
+      observation_context:
+        type: TemporalContext
+    constraints: []
+  share_measurement:
+    required:
+    - underlying_issuer_id
+    - scenario
+    - execution_state
+    - observation_context
+    fields:
+      underlying_issuer_id:
+        type: EntityId
+      holder_id:
+        type: EntityId
+        nullable: true
+      instrument_id:
+        type: EntityId
+        nullable: true
+      position_id:
+        type: EntityId
+        nullable: true
+      scenario:
+        type: string
+      execution_state:
+        type: execution_state
+      observation_context:
+        type: TemporalContext
+    constraints: []
+  reported_ratio:
+    required:
+    - underlying_issuer_id
+    - report_id
+    - numerator_basis
+    - denominator_basis
+    - observation_context
+    fields:
+      underlying_issuer_id:
+        type: EntityId
+      report_id:
+        type: DocumentRef
+      numerator_basis:
+        type: string
+      denominator_basis:
+        type: string
+      observation_context:
+        type: TemporalContext
+    constraints: []
+  narrative:
+    required:
+    - scope
+    fields:
+      reporting_actor_id:
+        type: EntityId
+        nullable: true
+      event_id:
+        type: EntityId
+        nullable: true
+      case_id:
+        type: EntityId
+        nullable: true
+      scope:
+        type: string
+    constraints: []
+  boolean_observation:
+    required:
+    - scope
+    fields:
+      event_id:
+        type: EntityId
+        nullable: true
+      report_id:
+        type: DocumentRef
+        nullable: true
+      scope:
+        type: string
+    constraints: []
+  defense:
+    required:
+    - case_id
+    - reporting_actor_id
+    fields:
+      case_id:
+        type: EntityId
+      charge_id:
+        type: EntityId
+        nullable: true
+      target_assertion_ids:
+        type: list[AssertionRef]
+      reporting_actor_id:
+        type: EntityId
+    constraints: []
+  authority_pattern:
+    required:
+    - case_id
+    - authority_id
+    - anonymity_state
+    fields:
+      case_id:
+        type: EntityId
+      authority_id:
+        type: EntityId
+      anonymity_state:
+        type: string
+    constraints: []
+  event_summary:
+    required:
+    - event_id
+    - execution_state
+    fields:
+      event_id:
+        type: EntityId
+      execution_state:
+        type: execution_state
+    constraints: []
+  identity_context:
+    required:
+    - scope
+    - merge_authorized
+    fields:
+      candidate_identity_id:
+        type: EntityId
+        nullable: true
+      scope:
+        type: string
+      merge_authorized:
+        type: boolean
+    constraints: []
