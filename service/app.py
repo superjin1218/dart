@@ -233,6 +233,12 @@ def comparable():
                         ORDER BY CASE WHEN type IN ('공시 원문','공식 공시 대조표') THEN 0 ELSE 1 END,published DESC,title""")
 
 
+def filing_prefix(receipt):
+    if receipt.startswith("KIND-"):
+        return "kind/case-"+receipt.removeprefix("KIND-")+"/"
+    return "dart/"+receipt+"/"
+
+
 @app.get("/v1/filings/{receipt}/detail")
 def filing_detail(receipt:str):
     with database() as db:
@@ -241,10 +247,7 @@ def filing_detail(receipt:str):
         versions=rows(db,"SELECT * FROM assessment WHERE receipt=? ORDER BY finished DESC,rowid DESC",(receipt,))
         for version in versions:
             version["result"]=json.loads(version["result"])
-        if receipt.startswith("KIND-"):
-            prefix="kind/case-"+receipt.removeprefix("KIND-")+"/"
-        else:
-            prefix="dart/"+receipt+"/"
+        prefix=filing_prefix(receipt)
         documents=rows(db,"SELECT id,title,state,location FROM document WHERE substr(id,1,?)=? ORDER BY rowid DESC",(len(prefix),prefix))
         return dict(**dict(f),timing=dict(timing) if timing else {},analyses=versions,documents=documents,
                     amendments=rows(db,"SELECT * FROM amendment WHERE new_doc=? OR old_doc=?",(receipt,receipt)))
@@ -300,6 +303,26 @@ def read_pattern_skill(pattern_id:str):
     from fastapi.responses import PlainTextResponse
     pattern=missing(next((p for p in read("patterns") if p["id"]==pattern_id),None))
     return PlainTextResponse(pattern_skill(pattern))
+
+
+@app.post("/v1/filings/{receipt}/recheck",status_code=202)
+def recheck_filing(receipt:str,idempotency_key:str|None=Header(None,max_length=200)):
+    from uuid import uuid4
+    revision=idempotency_key or uuid4().hex
+    request_key="filing-recheck/"+receipt+"/"+revision
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        prior=db.execute("SELECT id AS run_id,state FROM run WHERE request_key=?",(request_key,)).fetchone()
+        if prior:
+            return dict(prior)
+        missing(db.execute("SELECT 1 FROM filing WHERE receipt=?",(receipt,)).fetchone())
+        prefix=filing_prefix(receipt)
+        source=db.execute("""SELECT id FROM document WHERE substr(id,1,?)=? AND type='공시 원문'
+                             AND state IN ('본문 판독','부분 판독') ORDER BY rowid DESC LIMIT 1""",
+                          (len(prefix),prefix)).fetchone()
+        if not source:
+            raise HTTPException(409,"재검증할 공시 원문을 먼저 확보하세요.")
+        return accepted(db,"agents",{"document":source[0],"receipt":receipt,"revision":revision},request_key)
 
 
 @app.get("/v1/filings/{receipt}/graph")

@@ -17,6 +17,10 @@ def catalogue(name):
 
 
 def seed_public(db,standalone=False):
+    for c in catalogue("cases"):
+        key="case/"+c["id"]
+        doc(db,key,c["title"],c["url"],c["available"],c["kind"],"","출처 요약",c["observation"])
+        span(db,key+"@note",key,"편집한 근거 요약 · 날짜는 검색 허용일",c["observation"])
     if setting(db,"public_catalog")=="2":
         return
     if standalone:
@@ -25,10 +29,6 @@ def seed_public(db,standalone=False):
             ("F:라르고스브릭2호","라르고스브릭2호","fund",[])]:
             entity(db,dict(id=ident,name=name,type=kind,aliases=aliases))
         seed_calculation(db,json.loads(resource("Bitmax_CB6_Plan_Calculation.json")))
-    for c in catalogue("cases"):
-        key="case/"+c["id"]
-        doc(db,key,c["title"],c["url"],c["available"],c["kind"],"","출처 요약",c["observation"])
-        span(db,key+"@note",key,"편집한 근거 요약 · 날짜는 검색 허용일",c["observation"])
     for ident,name,kind in [("C:001570","금양","listed"),("O:monlaa","Monlaa LLC","private"),
                              ("C:007570","일양약품","listed"),("F:그린루미너스1호","그린루미너스1호","fund"),
                              ("C:053350","이니텍","listed")]:

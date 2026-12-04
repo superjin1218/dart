@@ -76,7 +76,7 @@ function filingMarkup(r,g) {
   `<details class="record" data-keep="version-${esc(a.document)}"><summary>이전 분석 · ${esc(a.finished)}</summary>${assessmentView(a)}</details>`).join("");
  return `<span class="tag">${esc([market,r.state].filter(Boolean).join(" · "))}</span><h2 class="section">${esc(r.title)}</h2><p>${esc(r.name)} · ${esc(r.day)} · ${esc(r.receipt)}</p>
  <div class="wrap">${official}
- ${r.analyses.length || (g.checks || []).some(c=>c.status==="검토 경고")?`<a href="/v1/filings/${u(r.receipt)}/report" target="_blank" rel="noopener">제보 초안 열기 ↗</a>`:""} ${dart?btn("screen",r.receipt,"원문 수집·분석","light"):""}</div>
+ ${r.analyses.length || (g.checks || []).some(c=>c.status==="검토 경고")?`<a href="/v1/filings/${u(r.receipt)}/report" target="_blank" rel="noopener">제보 초안 열기 ↗</a>`:""}  ${dart?btn("screen",r.receipt,"원문 수집·분석","light"):""} ${r.documents.some(d=>["본문 판독","부분 판독"].includes(d.state))?btn("recheck-filing",r.receipt,"이 원문으로 다시 검증","light"):""}</div>
  <div class="filing-timing">${notes}</div>${interestGraph(g)}${(g.checks || []).length?panel("시나리오 검증",g.checks.map(c=>`<details class="record" data-keep="check-${esc(c.id)}"><summary>${esc(c.status)} · ${esc(c.details.title)}</summary>${decisionDetails(c.details)}</details>`).join("")):""}${analysis}
  ${revisions?panel("정정 연결 후보",revisions):""}${r.documents.map(d=>record(d,"doc")).join("")}`;
 }

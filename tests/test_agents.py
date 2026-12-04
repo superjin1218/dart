@@ -128,6 +128,63 @@ class AgentResearchTests(unittest.TestCase):
         self.add(unrelated,"2024-01-04","정기 실적보고","예시법인은 실험조합 거래를 보유한다.")
         self.assertFalse(self.run_one(unrelated)["warnings"])
 
+    def test_graph_ontology_types_and_exact_names_survive_evidence_joins(self):
+        receipt="20240103000003"
+        text="예시법인은 Monlaa LLC를 인수했다. MONLAA   LLC가 예시법인에 공시했다. 계약명 MONLAALLC."
+        self.add(receipt,"2024-01-03","인수 공시",text)
+        def distinct_roles(prompt,schema,check):
+            role=prompt.splitlines()[0][5:]
+            if role=="graph":
+                p=json.loads(prompt.splitlines()[-1])["sources"][0]
+                labels=[("예시법인","회사","Monlaa LLC","회사"),
+                        ("MONLAA   LLC","회사","예시법인","회사"),
+                        ("예시법인","회사","MONLAALLC","계약")]
+                return {"edges":[dict(source=a,source_type=ak,target=b,target_type=bk,predicate="공시 기재",
+                                     evidence_id=p["id"],quote=p["body"]) for a,ak,b,bk in labels]}
+            if role in ("alternative","downside"):
+                return {"scenarios":[]}
+            return {"observations":[]}
+        g=self.run_one(receipt,distinct_roles)["graph"]
+        self.assertEqual(len(g["nodes"]),3)
+        nodes={n["label"]:n for n in g["nodes"]}
+        self.assertEqual(nodes["예시법인"]["type"],"회사")
+        self.assertEqual(nodes["예시법인"]["entity_id"],"C:000001")
+        company=nodes["Monlaa LLC"]
+        self.assertEqual(company["aliases"],["Monlaa LLC","MONLAA   LLC"])
+        self.assertNotEqual(company["id"],nodes["MONLAALLC"]["id"])
+        self.assertEqual(nodes["MONLAALLC"]["type"],"계약")
+        e=next(v for v in g["edges"] if v["source_label"]=="MONLAA   LLC")
+        self.assertEqual((e["source"],e["source_type"],e["evidence_type"]),(company["id"],"회사","공시 원문"))
+        self.assertIn(e["source_label"],e["quote"])
+        self.assertEqual(e["target_label"],"예시법인")
+
+    def test_early_graph_batches_preserve_all_long_rows_and_origin(self):
+        body=("항목 | 값. "*800)+"마지막 조건"
+        parts=[{"id":"long","body":body},{"id":"end","body":"후속 조건"}]
+        batches=list(agents._graph_batches(parts))
+        self.assertGreater(len(batches),1)
+        self.assertTrue(all(sum(len(v["body"]) for v in batch)<=3600 for batch in batches))
+        fragments=[p["body"] for batch in batches for p in batch if p["id"]=="long"]
+        self.assertEqual(fragments[0]+"".join(p[80:] for p in fragments[1:]),body)
+        self.assertEqual(batches[-1][-1]["id"],"end")
+
+    def test_invalid_citation_gets_one_local_repair(self):
+        attempts=[]
+        def broken_once(prompt,schema,check):
+            answer=self.invoke(prompt,schema,check)
+            if prompt.startswith("ROLE=verify"):
+                packet=json.loads(prompt.splitlines()[-1])
+                attempts.append(packet.get("validation_feedback"))
+                if len(attempts)==1:
+                    answer["quote"]="source wording changed"
+            return answer
+        result=self.run_one(call=broken_once)
+        self.assertEqual(len(attempts),2)
+        self.assertIsNone(attempts[0])
+        self.assertIn("불일치",attempts[1])
+        self.assertEqual(len(result["warnings"]),1)
+        self.assertEqual(self.count["graph"],1)
+
     def test_duplicate_scenarios_and_unanchored_recipient(self):
         def both(prompt,schema,check):
             if prompt.startswith("ROLE=alternative"):
@@ -153,8 +210,10 @@ class AgentResearchTests(unittest.TestCase):
         self.assertEqual(out["checks"][0]["status"],"근거 부족")
         self.weak=False
         self.invalid=True
-        with self.assertRaises(SourceError):
+        before=self.count["verify"]
+        with self.assertRaisesRegex(SourceError,"verify.*2회 실패"):
             self.run_one(revision="retry")
+        self.assertEqual(self.count["verify"]-before,2)
         graph_calls=self.count["graph"]
         self.invalid=False
         self.assertEqual(len(self.run_one(revision="retry")["warnings"]),1)

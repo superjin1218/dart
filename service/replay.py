@@ -51,7 +51,24 @@ FIXTURES = {
                "지배주주 가의 관계회사 나는 보유 주식을 담보로 자금을 차입했다. "
                "주가가 내려가면 반대매매로 담보주식을 잃게 된다. 감독기관은 하락 방어 목적의 주문 혐의를 고발했다.",
                "하락 방어 목적 고발. 하락 수혜 시나리오의 방향 대조", None, ()),
+    "OPT": ("지수 연계 파생상품과 현물 거래", "법원 기록 대조표",
+            "금융기관 가와 금융기관 나의 담당자들은 주가지수가 하락하면 이익이 나는 장내파생상품 포지션을 보유했다. "
+            "이들은 같은 날 장 마감 동시호가 때 주식을 대량으로 매도했다. 해당 주가지수는 하락했고 두 금융기관은 파생상품 거래에서 이익을 얻었다.",
+            "서울고법 민사 항소심이 현물 매도에 의한 지수 하락 및 장내파생상품 수익을 위한 시세조종을 인정. 이 원고의 항소는 소멸시효로 기각", True, ()),
 }
+
+# Freeze the original six-case cohort so its actual before/after model reports remain comparable.
+EXTENSION_SOURCES = {"OPT", "SDIV"}
+
+
+def cohort_sources(keys):
+    cases=research.catalogue("cases")
+    return cases if "OPT" in keys else [c for c in cases if c["id"] not in EXTENSION_SOURCES]
+
+
+def cohort_fingerprint(keys):
+    fixtures=FIXTURES if "OPT" in keys else {k:v for k,v in FIXTURES.items() if k!="OPT"}
+    return fingerprint([fixtures,cohort_sources(keys)])
 
 
 def sources():
@@ -127,7 +144,7 @@ def setup_case(key):
         span(db,document+"@1",document,"번호·주체명 비식별 요약",body)
         db.execute("INSERT INTO filing VALUES(?,?,?,?,?,?,?,?)",
                    (receipt,"",filing["stock"],filing["name"],title,day,"재현 자료",1))
-        for other in research.catalogue("cases"):
+        for other in cohort_sources([key]):
             if other["group"]==c["group"] or other["available"]>=day:
                 continue
             prior="case/"+other["id"]
@@ -145,6 +162,12 @@ def score(key,warnings):
         for w in alerts:
             detail=w.get("details",{})
             text=" ".join(detail.get(field,"") for field in ("scenario","instrument","impact","title"))
+            if key=="OPT":
+                concepts=(("종가","동시호가","마감","현물"), ("매도","매물"), ("지수",),
+                          ("파생","옵션","선물"), ("하락","하방","낮","내려","떨어"), ("이익","차익","수익","손익"))
+                if all(any(word in text for word in synonyms) for synonyms in concepts):
+                    return "후속 판단과 시나리오 부합",outcome
+                continue
             if all(term in text for term in terms) and any(t in text for t in ("미만","아래","하회","낮","하락","무산","회피")):
                 return "후속 판단과 시나리오 부합",outcome
         return ("시나리오 불일치" if alerts else "비탐지"),outcome
@@ -170,6 +193,12 @@ def fact_checks(key,body):
         if close-barrier!=-100:
             raise ValueError("상환 기준과 종가 사이 간격 불일치")
         return {"unit":"원","barrier":str(barrier),"close":str(close),"difference":str(close-barrier)}
+    if key=="OPT":
+        if not all(t in body for t in ("장내파생상품","동시호가","매도","지수는 하락","이익을 얻었다")):
+            raise ValueError("지수·현물·파생 거래 관측 누락")
+        if any(t in body for t in ("시세조종","고의","부당","기각","소멸시효","2017나2023996")):
+            raise ValueError("판단 문구 또는 식별자가 비식별 입력에 유입")
+        return {"verified":"하락 포지션, 마감 현물 매도, 지수 방향, 파생상품 수익"}
     if key=="IL1" and "무혐의" in body:
         raise ValueError("최초 보도 입력에 후속 처분 유입")
     if key=="IL2" and "무혐의" not in body:
@@ -197,11 +226,18 @@ def run_case(key,live=False,backend="codex"):
             from . import agents
             with database() as db:
                 agents.install(db)
-            result=agents.run(document,f["receipt"],lambda:None,lambda _msg:None,
-                              backend=backend,filing_override=f)
-            warnings=result["warnings"]
-            row.update(evaluation=score(key,warnings)[0],alerts=len(warnings),warnings=warnings,
-                       graph=result["graph"],checks=result["checks"])
+            try:
+                result=agents.run(document,f["receipt"],lambda:None,lambda _msg:None,
+                                  backend=backend,filing_override=f)
+            except Exception as exc:
+                with database() as db:
+                    partial=agents.graph(db,f["receipt"])
+                row.update(evaluation="실행 미완료",error=f"{type(exc).__name__} · {str(exc)[:220]}",
+                           last_stage=partial["stage"],partial_edges=len(partial["edges"]))
+            else:
+                warnings=result["warnings"]
+                row.update(evaluation=score(key,warnings)[0],alerts=len(warnings),warnings=warnings,
+                           graph=result["graph"],checks=result["checks"])
         row["seconds"]=round(time.monotonic()-start,3)
         return row
 
@@ -252,7 +288,7 @@ def main():
         parser.error("지정한 기간과 사건군에 재생 자료가 없습니다.")
     experiment={"mode":"live" if args.live else "audit","backend":args.backend,
                 "model":model.api_model() if args.backend=="api" else model.MODEL,
-                "skills_revision":revision(),"fixtures":fingerprint([FIXTURES,research.catalogue("cases")]),
+                "skills_revision":revision(),"fixtures":cohort_fingerprint(selected),
                 "selection":selected,"results":[]}
     for key in selected:
         try:

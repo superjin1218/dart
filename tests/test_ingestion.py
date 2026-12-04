@@ -18,6 +18,14 @@ class IngestionTests(unittest.TestCase):
         self.addCleanup(env.stop)
         initialize()
 
+    def test_new_case_reaches_preexisting_index_once(self):
+        case={**research.catalogue("cases")[0],"id":"EXTRA","observation":"새 원문 확인"}
+        with patch.object(research,"catalogue",return_value=[case]),database() as db:
+            research.seed_public(db)
+            research.seed_public(db)
+            self.assertEqual(db.execute("SELECT count(*) FROM span WHERE doc='case/EXTRA'").fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT body FROM span WHERE id='case/EXTRA@note'").fetchone()[0],"새 원문 확인")
+
     def test_api_provider_selects_explicit_backend(self):
         schema={"type":"object","required":["items"],"properties":{"items":{"type":"array"}}}
         response=Mock(status_code=200)

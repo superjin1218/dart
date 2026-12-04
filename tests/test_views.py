@@ -60,6 +60,26 @@ class WarningViews(unittest.TestCase):
         self.assertGreater(len(self.client.get("/v1/research/patterns").json()),100)
         self.assertIn("P001",self.client.get("/v1/research/patterns/P001/skill").text.upper())
 
+    def test_fresh_filing_recheck_without_warning(self):
+        dart="20200102000001"
+        with database() as db:
+            db.execute("DELETE FROM warning_event")
+            db.execute("INSERT INTO filing VALUES(?,?,?,?,?,?,?,?)",(dart,"","900001","테스트","정정","2020-01-02","목록",1))
+        self.assertEqual(self.client.post("/v1/filings/"+dart+"/recheck").status_code,409)
+        with database() as db:
+            did="dart/"+dart+"/version2"
+            db.execute("INSERT INTO document VALUES(?,?,?,?,?,?,?,?)",(did,"정정","https://dart.fss.or.kr/","2020-01-02","공시 원문","","부분 판독",""))
+        for receipt,expected_doc in [(self.receipt,self.document),(dart,did)]:
+            url="/v1/filings/"+receipt+"/recheck"
+            first=self.client.post(url,headers={"Idempotency-Key":"verify-input"})
+            self.assertEqual(first.status_code,202)
+            rid=first.json()["run_id"]
+            self.assertEqual(self.client.post(url,headers={"Idempotency-Key":"verify-input"}).json()["run_id"],rid)
+            self.assertNotEqual(self.client.post(url).json()["run_id"],rid)
+            job=self.client.get("/v1/investigations/"+rid).json()
+            self.assertEqual(job["kind"],"agents")
+            self.assertEqual(json.loads(job["args"]),{"document":expected_doc,"receipt":receipt,"revision":"verify-input"})
+
     @unittest.skipUnless(os.getenv("DART_BROWSER_TEST")=="1","선택적 로컬 브라우저 실험")
     def test_browser(self):
         from playwright.sync_api import sync_playwright
@@ -81,6 +101,8 @@ class WarningViews(unittest.TestCase):
                 page.get_by_role("img",name="공시 주체와 권리의 방향성 관계도",exact=False).wait_for()
                 self.assertEqual(page.get_by_role("link",name="KIND 공시",exact=False).get_attribute("href"),"https://kind.krx.co.kr/")
                 self.assertFalse(page.get_by_role("button",name="원문 수집·분석").count())
+                page.get_by_role("button",name="이 원문으로 다시 검증").click()
+                page.get_by_text("조사 작업",exact=True).wait_for()
                 page.get_by_role("button",name="창 닫기").click()
                 page.get_by_role("button",name="사례·스킬",exact=False).click()
                 page.get_by_text("P001 ·",exact=False).first.wait_for()

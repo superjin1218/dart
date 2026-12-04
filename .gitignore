@@ -6,6 +6,7 @@ data/
 *.sqlite3*
 *.log
 .local-*/
+.local-*.json
 reports.zip
 research_notes.zip
 KOSDAQ_GraphRAG_Architecture_Package.zip

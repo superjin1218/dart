@@ -88,6 +88,7 @@ KRX에서 확인한 가격·거래량·비교지수를 보강하려면 `python -
 | 수집·모델 연결 상태 | `GET /v1/status`, `GET /v1/auth` |
 | 활성 분석 방식 선택 | `POST /v1/provider`에 `{"provider":"codex"}` 또는 `{"provider":"api"}` |
 | 접수번호로 수집·분석 요청 | `POST /v1/filings/{receipt}/screen` |
+| 확보한 DART·KIND 원문으로 에이전트 재검증 | `POST /v1/filings/{receipt}/recheck`. 같은 `Idempotency-Key`를 보내면 같은 작업을 반환합니다. |
 | 원문·분석·시간·정정 이력 | `GET /v1/filings/{receipt}/detail` |
 | 현재 공개된 이익 관계도 | `GET /v1/filings/{receipt}/graph` |
 | 누적 경고와 후속 판단 | `GET /v1/warnings` |

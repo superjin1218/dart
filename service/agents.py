@@ -37,7 +37,7 @@ def enum(values):
 
 CITE = {"evidence_id":STR,"quote":STR}
 EDGE = obj(source=STR,source_type=enum(KINDS),target=STR,target_type=enum(KINDS),predicate=STR,**CITE)
-GRAPH = obj(edges=array(EDGE))
+GRAPH = obj(edges={**array(EDGE),"maxItems":6})
 OBS = obj(observations=array(obj(finding=STR,alternative=STR,**CITE)))
 SCENARIO = obj(title=STR,beneficiary=STR,instrument=STR,scenario=STR,impact=STR,
                alternative=STR,pattern_id=STR,**CITE)
@@ -48,6 +48,10 @@ VERDICT = obj(verdict=enum(list(STATUS)),alternative=STR,reason=STR,
 
 
 REVISIT = obj(**{**VERDICT["properties"],"verdict":enum([*STATUS,"unchanged"])})
+
+
+def _name_key(name):
+    return "".join(name.split()).casefold()
 
 
 def _hash(*parts):
@@ -121,13 +125,30 @@ def _checkpoint(run,key,work):
         return json.loads(db.execute("SELECT body FROM agent_step WHERE run=? AND step=?",(run,key)).fetchone()[0])
 
 
+class InvalidEvidence(SourceError):
+    """A model output the same role may repair against the same evidence."""
+
+
+def _validated(role,work):
+    try:
+        return work("")
+    except InvalidEvidence as first:
+        repair=str(first)
+    try:
+        return work(repair)
+    except InvalidEvidence as exc:
+        raise SourceError(f"{role} 원문·형식 검증 2회 실패 · {exc}") from exc
+
+
 def _cite(value,refs):
     row=refs.get(value["evidence_id"])
     quote=value["quote"].strip()
-    if not row or not quote or quote not in row["body"]:
-        raise SourceError("에이전트가 입력 원문에서 확인할 수 없는 인용을 반환했습니다")
+    if not row:
+        raise InvalidEvidence("입력 범위 밖 근거 ID · "+str(value["evidence_id"])[:100])
+    if not quote or quote not in row["body"]:
+        raise InvalidEvidence("해당 근거 본문과 인용 문자열 불일치 · "+row["id"])
     return dict(evidence_id=row["id"],quote=quote,url=row["location"],anchor=row["anchor"],
-                published=row["published"],source_type=row["type"])
+                published=row["published"],evidence_type=row["type"])
 
 
 def _predecessors(db,filing,receipt,parts,run_id):
@@ -166,6 +187,31 @@ def _predecessors(db,filing,receipt,parts,run_id):
         if filing["stock"] and serial and d["instrument"] in body and d["beneficiary"] in body:
             previous.setdefault(r["id"],d)
     return previous
+
+def _graph_batches(parts,budget=3600):
+    """Keep long table rows traceable to their original span when splitting the first pass."""
+    batch=[];used=0
+    for part in parts:
+        text=part["body"]
+        start=0
+        while start<len(text):
+            end=min(start+budget,len(text))
+            if end<len(text):
+                stop=max(text.rfind(sep,start+budget*2//3,end) for sep in (". "," | ","\n"))
+                if stop>=0:
+                    end=stop+1
+            fragment=text[start:end]
+            if batch and used+len(fragment)>budget:
+                yield batch
+                batch=[];used=0
+            batch.append({**part,"body":fragment})
+            used+=len(fragment)
+            if end==len(text):
+                break
+            start=end-80
+    if batch:
+        yield batch
+
 
 def run(document,receipt,check,progress,*,backend=None,call=None,filing_override=None,revision=""):
     backend=backend or model.provider()
@@ -224,14 +270,18 @@ def run(document,receipt,check,progress,*,backend=None,call=None,filing_override
     def evidence_packet(selected):
         return [{k:r[k] for k in ("id","type","anchor","body")} for r in selected]
 
-    def ask(role,schema,payload):
+    def ask(role,schema,payload,repair):
         check()
+        if repair:
+            payload={**payload,"validation_feedback":repair,
+                     "repair_instruction":"같은 자료로 전체 응답을 다시 작성한다. evidence_id는 입력의 id를 그대로 복사하고 quote에는 그 id의 body에서 단일 연속 구간을 그대로 복사한다. 띄어쓰기·조사·구두점·원문 숫자를 고치거나 말줄임표로 이어 붙이지 않는다. 인용할 수 없는 후보는 생략하고, 확인할 수 없는 조건은 불명으로 기록한다."}
         prompt="ROLE="+role+"\n"+POLICY+"\n"+instructions[role]+"\n"+dump(payload)
         try:
-            answer=call(prompt,schema,check) if call else model.call(prompt,schema,check,backend=backend)
+            answer=call(prompt,schema,check) if call else model.call(
+                prompt,schema,check,backend=backend,effort="low" if role=="graph" else "medium")
             fastjsonschema.compile(schema)(answer)
         except (ValueError,fastjsonschema.JsonSchemaException) as exc:
-            raise SourceError("구조화 출력 검증 실패 · "+role) from exc
+            raise InvalidEvidence("구조화 출력 검증 실패 · "+role) from exc
         check()
         return answer
 
@@ -241,37 +291,36 @@ def run(document,receipt,check,progress,*,backend=None,call=None,filing_override
         progress(stage)
 
     # Stream the first graph chunk immediately so the UI can draw it while later chunks are still processing.
-    batches=[];batch=[];size=0
-    for p in parts:
-        if batch and size+len(p["body"])>18000:
-            batches.append(batch);batch=[];size=0
-        batch.append(p);size+=len(p["body"])
-    batches.append(batch)
+    batches=list(_graph_batches(parts))
+    stage_graph.update(source_parts_total=len(parts),graph_chunks_total=len(batches),graph_chunks_read=0)
     nodes={};edges={}
     for i,batch in enumerate(batches):
-        def extract():
+        def extract(repair):
             allowed={r["id"]:r for r in batch}
             out=ask("graph",GRAPH,{"issuer":f["name"],"title":f["title"],"sources":evidence_packet(batch),
-                     "instruction":"양 끝점은 인용문 안의 정확한 명칭 또는 현재 발행사명. 구조가 없으면 edges 빈 배열."})
+                     "instruction":"이 구간에서 수혜 검토에 중요한 소유·계약·자금·가격 관계 최대 6개만 추출한다. 회사 개요와 반복 표제는 생략한다. 중요한 관계 하나면 충분하다. 양 끝점은 인용 안의 정확한 명칭 또는 현재 발행사명이다. quote는 해당 body에서 양 끝점을 입증하는 가장 짧은 연속 구절로 복사한다. 관계가 없으면 edges 빈 배열."},repair)
             checked=[]
             for e in out["edges"]:
                 c=_cite(e,allowed)
                 if not e["predicate"].strip() or any(not e[k].strip() or
                     (e[k] not in c["quote"] and e[k]!=f["name"]) for k in ("source","target")):
-                    raise SourceError("관계 끝점이 인용 원문에 없습니다")
+                    raise InvalidEvidence("관계 끝점이 인용 원문에 없습니다 · "+e["evidence_id"])
                 checked.append({**e,**c})
             return checked
-        for e in _checkpoint(rid,"graph/"+str(i),extract):
+        for e in _checkpoint(rid,"graph/"+str(i),lambda:_validated("graph",extract)):
             edge=dict(e)
             for side in ("source","target"):
                 kind=e[side+"_type"];label=e[side]
-                key=_hash(document,kind,label)[:20]
-                nodes[key]=dict(id=key,label=label,type=kind)
-                if kind=="회사" and label==f["name"] and f["stock"]:
-                    nodes[key]["entity_id"]="C:"+f["stock"]
+                key=_hash(document,kind,_name_key(label))[:20]
+                node=nodes.setdefault(key,dict(id=key,label=label,type=kind,aliases=[]))
+                if label not in node["aliases"]:
+                    node["aliases"].append(label)
+                if kind=="회사" and _name_key(label)==_name_key(f["name"]) and f["stock"]:
+                    node["entity_id"]="C:"+f["stock"]
+                edge[side+"_label"]=label
                 edge[side]=key
-            edges[(edge["source"],edge["target"],edge["predicate"],edge["evidence_id"])]=edge
-        stage_graph.update(nodes=list(nodes.values()),edges=list(edges.values()))
+            edges[(edge["source"],edge["target"],edge["predicate"],edge["evidence_id"],edge["quote"])]=edge
+        stage_graph.update(nodes=list(nodes.values()),edges=list(edges.values()),graph_chunks_read=i+1)
         publish_graph(f"관계도 {i+1}/{len(batches)}")
     # Per-role selection is bounded; total and visible counts travel with every packet.
     focal_ids=list(dict.fromkeys(e["evidence_id"] for e in edges.values()))
@@ -286,17 +335,17 @@ def run(document,receipt,check,progress,*,backend=None,call=None,filing_override
         return {"issuer":f["name"],"title":f["title"],"as_of":f["day"],"source_total":len(parts),
                 "read_state":doc["state"],"current":evidence_packet(selected),
                 "edges":[e for e in edges.values() if e["evidence_id"] in ids][:60],
-                "nodes":[n for n in nodes.values() if any(n["label"] in r["body"] for r in selected)][:90],
+                "nodes":[n for n in nodes.values() if any(label in r["body"] for label in n["aliases"] for r in selected)][:90],
                 "history":evidence_packet([{**r,"body":r["body"][:650]} for r in prior[:22]]),
                 "pattern_skills":guide}
     def specialist(role):
-        def analyze():
+        def analyze(repair):
             packet=base(role)
-            found=ask(role,OBS,packet)["observations"]
+            found=ask(role,OBS,packet,repair)["observations"]
             for entry in found:
                 _cite(entry,{r["id"]:{**refs[r["id"]],"body":r["body"]} for r in packet["current"]+packet["history"]})
             return found
-        return _checkpoint(rid,role,analyze)
+        return _checkpoint(rid,role,lambda:_validated(role,analyze))
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures={pool.submit(specialist,role):role for role in ("ownership","contract","cash")}
@@ -306,9 +355,9 @@ def run(document,receipt,check,progress,*,backend=None,call=None,filing_override
         c=_cite(candidate,{r["id"]:{**refs[r["id"]],"body":r["body"]} for r in packet["current"]})
         known={p["id"] for p in patterns}|{"신규",""}
         if candidate["pattern_id"] not in known:
-            raise SourceError("조회되지 않은 패턴 ID")
+            raise InvalidEvidence("조회되지 않은 패턴 ID")
         if not candidate["beneficiary"].strip() or not candidate["instrument"].strip():
-            raise SourceError("수혜자와 계약·가격 구조가 빠져 있습니다")
+            raise InvalidEvidence("수혜자와 계약·가격 구조가 빠져 있습니다")
         return {**candidate,"basis":c}
     def decide(warning_id,proposal,role,old=False):
         step="decision/"+role+"/"+warning_id
@@ -316,8 +365,8 @@ def run(document,receipt,check,progress,*,backend=None,call=None,filing_override
             cached=db.execute("SELECT body FROM agent_step WHERE run=? AND step=?",(rid,step)).fetchone()
         if cached:
             return json.loads(cached[0])
-        def perform():
-            role_name="feedback" if old else "verify"
+        role_name="feedback" if old else "verify"
+        def perform(repair):
             packet=base(role_name)
             # Attach cited passages even when outside the initial ranked subset.
             needed=set()
@@ -339,11 +388,11 @@ def run(document,receipt,check,progress,*,backend=None,call=None,filing_override
                 "보유·하락·희석만으로 의도를 단정하지 않는다. 반박은 시나리오와 양립할 수 없는 현재 출처를 인용한다.")
             if old:
                 packet["instruction"]+=" 과거 판단을 바꿀 조건이 이번 자료에 없으면 unchanged로 유지한다."
-            ans=ask(role_name,REVISIT if old else VERDICT,packet)
+            ans=ask(role_name,REVISIT if old else VERDICT,packet,repair)
             displayed={r["id"]:{**refs[r["id"]],"body":r["body"]} for r in packet["current"]+packet["history"]+packet["citations"]}
             basis=_cite(ans,{k:v for k,v in displayed.items() if k in current_ids})
             if sorted(c["label"] for c in ans["conditions"])!=sorted(CONDITIONS):
-                raise SourceError("필수 조건 검증이 누락되었거나 중복됐습니다")
+                raise InvalidEvidence("필수 조건 검증이 누락되었거나 중복됐습니다")
             decisions=[]
             for c in ans["conditions"]:
                 saved=dict(c)
@@ -371,15 +420,15 @@ def run(document,receipt,check,progress,*,backend=None,call=None,filing_override
                     db.execute("INSERT OR IGNORE INTO warning_event VALUES(?,?,?,?,?)",
                                (warning_id,rid,status,dump(detail),now()))
             return result
-        return perform()
+        return _validated(role_name,perform)
 
     def branch(role):
-        def propose():
+        def propose(repair):
             packet=base(role)
             packet["specialists"]=findings
             packet["instruction"]="각 시나리오는 현재 공시 구절을 인용하고 참고 패턴 ID 또는 신규를 사용한다. beneficiary와 instrument는 실제 원문 명칭을 그대로 사용한다. 독립적인 검증 대상이 없으면 빈 배열."
-            return [validate_proposal(v,packet) for v in ask(role,SCENARIOS,packet)["scenarios"]]
-        for p in _checkpoint(rid,role,propose):
+            return [validate_proposal(v,packet) for v in ask(role,SCENARIOS,packet,repair)["scenarios"]]
+        for p in _checkpoint(rid,role,lambda:_validated(role,propose)):
             canonical=(p["pattern_id"] if p["pattern_id"] not in ("신규","") else p["title"]).strip()
             wid=_hash(receipt,p["beneficiary"].strip(),p["instrument"].strip(),canonical)[:32]
             old=next((k for k,v in previous.items() if v["beneficiary"]==p["beneficiary"]

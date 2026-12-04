@@ -81,6 +81,7 @@ async function handleAct(act,id=""){
  if(act==="cancel"||act==="retry"){await api("investigations/"+u(id)+"/"+act,{});await showRun(id);return}
  if(act==="setup"){await providerDialog();return}
  if(act==="warning"){await warningDetail(id);return}
+ if(act==="recheck-filing"){const r=await api("filings/"+u(id)+"/recheck",{});await showRun(r.run_id);return}
  if(act==="recheck-warning"){
   const r=await api("warnings/"+u(id)+"/recheck",{});await showRun(r.run_id);return
  }

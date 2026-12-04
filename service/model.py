@@ -53,7 +53,7 @@ def api_model():
     return os.environ.get("OPENAI_MODEL") or MODEL
 
 
-def call(prompt,schema,check,*,backend=None):
+def call(prompt,schema,check,*,backend=None,effort="medium"):
     if (backend or provider())=="api":
         if not api_key():
             raise AccessNeeded("OPENAI_API_KEY 설정 대기")
@@ -81,14 +81,15 @@ def call(prompt,schema,check,*,backend=None):
         return value
     if not auth():
         raise AccessNeeded("Codex OAuth 로그인 대기 · codex login")
-    with tempfile.TemporaryDirectory(dir=home()) as tmp:
+    # On Windows a terminating CLI child can still hold its output file open.
+    with tempfile.TemporaryDirectory(dir=home(),ignore_cleanup_errors=True) as tmp:
         folder=Path(tmp)
         schemafile=folder/"schema.json";result=folder/"output.json";inp=folder/"request.txt"
         schemafile.write_text(dump(schema),encoding="utf8");inp.write_text(prompt,encoding="utf8")
         args=command()+["exec","--ignore-user-config","--ephemeral","--skip-git-repo-check",
             "--disable","shell_tool","--disable","unified_exec","--disable","plugins","--disable","apps",
             "--disable","multi_agent","-c",'web_search="disabled"',
-            "--sandbox","read-only","-c",'approval_policy="never"',"-c",'model_reasoning_effort="medium"',
+            "--sandbox","read-only","-c",'approval_policy="never"',"-c",f'model_reasoning_effort="{effort}"',
             "-m",MODEL,"--output-schema",str(schemafile),"-o",str(result),"-"]
         with inp.open("rb") as stream, (folder/"error.log").open("wb") as err:
             proc=subprocess.Popen(args,cwd=folder,stdin=stream,stdout=subprocess.DEVNULL,stderr=err,
