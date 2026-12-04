@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+data/
+*.sqlite3*
+*.log
+.local-*/
+reports.zip
+research_notes.zip
+KOSDAQ_GraphRAG_Architecture_Package.zip
+research_notes/
+reports/
+관계도/
