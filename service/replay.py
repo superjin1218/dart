@@ -226,9 +226,17 @@ def run_case(key,live=False,backend="codex"):
             from . import agents
             with database() as db:
                 agents.install(db)
+            row["timeout_retries"]=0
             try:
-                result=agents.run(document,f["receipt"],lambda:None,lambda _msg:None,
-                                  backend=backend,filing_override=f)
+                for attempt in range(2):
+                    try:
+                        result=agents.run(document,f["receipt"],lambda:None,lambda _msg:None,
+                                          backend=backend,filing_override=f)
+                        break
+                    except model.ModelTimeout:
+                        if attempt:
+                            raise
+                        row["timeout_retries"]+=1
             except Exception as exc:
                 with database() as db:
                     partial=agents.graph(db,f["receipt"])

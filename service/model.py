@@ -18,6 +18,10 @@ from .store import database, dump, gap, home, resource, rows, setting
 MODEL="gpt-6.2-sol"
 
 
+class ModelTimeout(AccessNeeded):
+    """The structured Codex call exceeded its response deadline."""
+
+
 def command():
     if os.name=="nt":
         npm=Path(os.environ.get("APPDATA","."))/"npm/node_modules/@openai/codex/bin/codex.js"
@@ -99,7 +103,7 @@ def call(prompt,schema,check,*,backend=None,effort="medium"):
                 while proc.poll() is None:
                     check()
                     if time.monotonic()>limit:
-                        raise AccessNeeded("Codex 응답 시간 초과 · 처리 결과 확인 후 재시도")
+                        raise ModelTimeout("Codex 응답 시간 초과 · 처리 결과 확인 후 재시도")
                     time.sleep(.4)
             finally:
                 if proc.poll() is None:

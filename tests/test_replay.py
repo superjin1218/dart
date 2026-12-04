@@ -112,3 +112,33 @@ class ReplayTests(unittest.TestCase):
         self.assertIsNone(result["alerts"])
         self.assertIn("last_stage",result)
         self.assertGreater(result["seconds"],0)
+        self.assertEqual(result["timeout_retries"],0)
+
+    def test_model_deadline_resumes_completed_steps_once(self):
+        from collections import Counter
+        calls=Counter()
+        def answer(prompt,schema,check,**kwargs):
+            role=prompt.splitlines()[0].split("=")[1]
+            calls[role]+=1
+            if role=="cash" and calls[role]==1:
+                raise replay.model.ModelTimeout("응답 기한")
+            if role=="graph":
+                return {"edges":[]}
+            if role in ("cash","ownership","contract"):
+                return {"observations":[]}
+            return {"scenarios":[]}
+        with patch.object(replay.model,"call",side_effect=answer):
+            result=replay.run_case("OPT",live=True)
+        self.assertEqual(calls["cash"],2)
+        self.assertEqual(calls["graph"],1)
+        self.assertEqual(calls["ownership"],1)
+        self.assertEqual(result["timeout_retries"],1)
+        self.assertEqual(result["evaluation"],"비탐지")
+        for error,count in ((replay.model.ModelTimeout("응답 기한"),2),
+                            (replay.model.AccessNeeded("로그인 필요"),1)):
+            with self.subTest(error=type(error).__name__),patch.object(replay.model,"call",side_effect=error) as call:
+                result=replay.run_case("OPT",live=True)
+                self.assertEqual(call.call_count,count)
+                self.assertEqual(result["timeout_retries"],count-1)
+                self.assertEqual(result["last_stage"],"공시 판독")
+                self.assertIsNone(result["alerts"])
