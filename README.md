@@ -75,6 +75,8 @@ python -m service.replay --live --backend codex --baseline before.json --output 
 
 기본 재생은 실제 사건의 기준일, 출처 분리 및 계산을 검사한다. `--live`에서만 선택한 모델을 호출한다. 익명화한 평가 입력, 동일 사건 사례 제외, 후속 무혐의와 정상 계약 변경을 사용해 오탐과 미탐을 구별한다. 측정 단위·실제 호출 여부·미확정 사례 처리·개선안 비교 방법은 [실험 기록](research/EXPERIMENT.md)에 있다. 역할 스킬은 `skills/<role>/SKILL.md`, 각 패턴은 `skills/patterns/p001/SKILL.md`부터 개별 열람한다.
 
+긴 원문은 구간별로 관계도를 갱신한다. 검증 중 잘못된 인용이 나오면 해당 에이전트가 한 차례 다시 대조한다. 끝내 인용을 확인하지 못하거나 모델이 시간 안에 답하지 못한 실험은 `실행 미완료`로 남는다. 결과의 `alerts: null`은 경고를 판단할 수 없었다는 뜻이고, `alerts: 0`은 검증을 마친 뒤 게시한 경고가 없었다는 뜻이다.
+
 KRX에서 확인한 가격·거래량·비교지수를 보강하려면 `python -m service.prices observations.csv`를 사용한다. UTF-8 CSV 헤더는 `stock,name,day,available,close,volume,benchmark,benchmark_close,basis,source`다. 종목은 6자리, 두 날짜는 YYYY-MM-DD, basis는 수정 또는 비수정, source는 KRX 원문 HTTPS 주소다. 당시 공개된 행만 후속 공시의 근거로 검색한다. 관측값의 출처·시점을 보존하며 일별 시세만으로 주문 주체를 결정하지 않는다.
 
 ## 로컬 API
