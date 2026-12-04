@@ -295,10 +295,13 @@ def draft_report(receipt:str):
 
 
 @app.get("/v1/casebook")
-def case_summaries(as_of:date|None=None,q:str=Query("",max_length=200)):
+def case_summaries(as_of:date|None=None,q:str=Query("",max_length=200),
+                   investigation:Literal["핵심 거래 대조","일부만 대조","원문 미확보"]|None=None):
     from . import atlas
     day=as_of.isoformat() if as_of else None
     items=atlas.summaries(day)
+    if investigation:
+        items=[item for item in items if (item["investigation"] or {}).get("status")==investigation]
     tokens=q.casefold().split()
     if tokens:
         def matches(item):

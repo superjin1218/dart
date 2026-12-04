@@ -48,9 +48,11 @@ def snapshot_payload(as_of=None):
 
 
 def _asset_stamp():
+    from .case_audit import files as investigation_files
     files = list((ROOT / "research" / "atlas").glob("*.json"))
+    files.extend(investigation_files())
     files.extend((ROOT / "web" / name) for name in ("casebook.html", "casebook.css", "casebook.js"))
-    return tuple((p.name, p.stat().st_mtime_ns) for p in sorted(files))
+    return tuple((str(p), p.stat().st_mtime_ns) for p in sorted(files))
 
 
 @lru_cache(maxsize=3)

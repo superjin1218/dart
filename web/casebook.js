@@ -70,7 +70,7 @@ const Casebook = (() => {
    if (edge.url || edge.anchor || edge.published || edge.available) sources.unshift(sourceLine(edge));
    return '<li><b>'+e(names.get(edge.source)||edge.source)+' → '+e(relation(edge))+' → '+e(names.get(edge.target)||edge.target)+'</b>'+
     (edge.quote ? (edge.provenance?.includes("근거 요지") ? '<p>근거 요지 · '+e(edge.quote)+'</p>' : '<blockquote>'+e(edge.quote)+'</blockquote>') : "")+
-    '<small class="cb-meta">'+[e(edge.basis),...sources].filter(Boolean).join(" · ")+'</small></li>';
+    '<small class="cb-meta">'+[e(edge.occurred_at? "거래 "+edge.occurred_at : ""),e(edge.assertion_subject),e(edge.stage),e(edge.basis),...sources].filter(Boolean).join(" · ")+'</small></li>';
   }).join("");
   const editorial=edges(g).some(x=>text(x.provenance || x.basis).includes("편집"));
   return '<div class="cb-graph">'+diagram(g)+(editorial?'<p class="cb-meta">점선은 편집 카드에 기재된 언급이나 경로입니다. 원문 대조 여부는 관계별 근거에서 확인할 수 있습니다.</p>':'')+(rows?'<details><summary>관계별 근거 '+edges(g).length+'건</summary><ol>'+rows+'</ol></details>':'<p class="cb-meta">연결을 확인할 공개 근거가 없습니다.</p>')+'</div>';
@@ -90,11 +90,13 @@ const Casebook = (() => {
   const value=key=>c[key] || [...new Set(rows.filter(x=>x.field===key).map(x=>x.text))];
   const clauses=(c.clauses || []).map(v=>'<li>'+e(v.text)+' <small class="cb-meta">'+[v.available,v.basis].filter(Boolean).map(e).join(" · ")+'</small></li>').join("");
   const stages=(c.stages || []).map(v=>'<li>'+e(v.as_of || "절차일 미확인")+' · '+e(v.stage)+' <small class="cb-meta">근거 사용 가능일 '+e(v.available)+'</small></li>').join("");
-  return '<section class="cb-card"><div>'+tag(c.category)+' '+tag(c.stage)+'</div><h2>'+e(c.title)+'</h2><p class="cb-meta">'+e([c.id,c.period,c.available].filter(Boolean))+'</p>'+
+  const searches=(c.investigation?.searches || []).map(s=>"<li>"+e(s.query)+"<br>"+e(s.result)+"</li>").join("");
+  return '<section class="cb-card"><div>'+tag(c.category)+' '+tag(c.investigation?.status)+' '+tag(c.stage)+'</div><h2>'+e(c.title)+'</h2><p class="cb-meta">'+e([c.id,c.period,c.available].filter(Boolean))+'</p>'+
    fields([["카드 번호",c.card_ids],["회사",value("companies")],["인물",value("people")],["구조",value("mechanism")],["자료에 기재된 경로",value("flow")],["금액",value("amount")],["금액의 의미",value("amount_meaning")],["조사 가설",value("hypothesis")],["근거 범위",c.coverage ? `관계 ${c.coverage.edges}건 중 원문 대조 ${c.coverage.reviewed_edges}건` : ""]])+
    '<h3>사건 관계도</h3>'+graph(c)+
    (stages?'<details><summary>날짜별 절차와 자료 상태</summary><ol>'+stages+'</ol></details>':'')+
    '<div class="cb-gaps"><h3>근거 공백</h3>'+(list(gaps) || '<p>이 자료에 별도로 기재된 공백이 없습니다.</p>')+(c.limitations?'<p>'+e(c.limitations)+'</p>':'')+'</div>'+
+   (searches?'<details><summary>추가 원문·후속 결과 조사</summary><ol>'+searches+'</ol></details>':'')+
    (clauses?'<details><summary>자료별 기록 '+c.clauses.length+'건</summary><ol>'+clauses+'</ol></details>':'')+
    '<h3>출처</h3>'+((c.sources || []).length?'<ol>'+c.sources.map(s=>'<li>'+sourceLine(s)+'</li>').join("")+'</ol>':'<p>원문 출처를 추가로 확보해야 합니다.</p>')+'</section>';
  }
@@ -129,7 +131,7 @@ const Casebook = (() => {
    const filtered=cases.filter(c=>(!cat.value || text(c.category)===cat.value) && words.every(w=>query(c).includes(w)));
    if(!filtered.some(c=>c.id===selected))selected=filtered[0]?.id || "";
    $("cb-status").textContent="표시 "+filtered.length+"건 / 기준일 자료 "+cases.length+"건";
-   results.innerHTML=filtered.map(c=>'<button type="button" data-case="'+e(c.id)+'" aria-current="'+(c.id===selected)+'"><small>'+e(c.id)+' · '+e(c.category)+'</small>'+e(c.title)+'</button>').join("");
+   results.innerHTML=filtered.map(c=>'<button type="button" data-case="'+e(c.id)+'" aria-current="'+(c.id===selected)+'"><small>'+e([c.id,c.category,c.investigation?.status])+'</small>'+e(c.title)+'</button>').join("");
    renderDetail();
   }
   function renderDetail(){

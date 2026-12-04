@@ -5,6 +5,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from functools import lru_cache
 
+from . import case_audit
 from .store import ROOT
 
 FOLDER = ROOT / "research" / "atlas"
@@ -49,6 +50,7 @@ def detail(case_id, as_of=None):
     cards, registry, families, records, reviews = _index()
     day = _day(as_of)
     canonical = cards.get(case_id, {}).get("canonical_id") or case_id
+    audit = case_audit.investigations().get(canonical)
     nodes, edges, sources, clauses, visible, stages = {}, [], {}, [], [], []
     dated_titles, gaps, related, motifs_found, first_days = [], [], set(), [], []
 
@@ -62,12 +64,52 @@ def detail(case_id, as_of=None):
         dated = re.fullmatch(r"\d{4}-\d{2}-\d{2}", reported or "")
         stages.append((reported if dated and reported<=available else "",available,label))
 
+    if audit:
+        byid={s["id"]:s for s in audit["sources"]}
+        for i,claim in enumerate(audit["claims"],1):
+            source=byid[claim["source"]]
+            published=source["day"]
+            if published>day:
+                continue
+            rid=f"AUDIT-{canonical}-{source['id']}"
+            basis=source["kind"]+" · 근거 요지"
+            sources[rid]=dict(id=rid,title=source["title"],url=source["url"],publisher=source["publisher"],
+                              published=published,available=published,kind=source["kind"],verified=True,
+                              access="공개 본문 대조")
+            first_days.append(published)
+            dated_titles.append((published,source["title"]))
+            record_id=f"AUDIT-{canonical}/{i}"
+            clause=dict(id=record_id,field=claim["field"],text=claim["text"],available=published,
+                        source_ids=[rid],basis=basis,assertion_subject=claim["subject"],stage=claim["stage"],
+                        occurred_at=claim.get("occurred_at",""),locator=claim["locator"])
+            clauses.append(clause)
+            if claim["field"]=="stage":
+                stage_at(published,published,claim["text"])
+            if claim.get("edge"):
+                a,ak,relation,b,bk=claim["edge"]
+                edges.append(dict(id=record_id,case_id=canonical,source=node(a,ak),target=node(b,bk),
+                                  predicate=relation,quote=claim["text"],url=source["url"],published=published,
+                                  available=published,provenance=basis,anchor=claim["locator"],stage=claim["stage"],
+                                  occurred_at=clause["occurred_at"],assertion_subject=claim["subject"],source_ids=[rid]))
+        if first_days and canonical in cards:
+            visible.append(canonical)
+            related.update(c["id"] for c in families[canonical])
+        for pattern in audit.get("patterns",[]):
+            if all(byid[audit["claims"][n-1]["source"]]["day"]<=day for n,_ in pattern["steps"]):
+                motifs_found.append(pattern["id"])
+
+    investigation=None
+    if audit and day>=case_audit.SNAPSHOT:
+        gaps.extend(audit["gaps"])
+        investigation={**{k:audit[k] for k in ("status","searches")},"available":case_audit.SNAPSHOT}
+
     for c in families.get(canonical, []):
         cid = c["id"]
         verified = [r for r in reviews[cid] if _visible(r["published"], day)]
         if not _visible(c.get("available"), day) and not verified:
             continue
-        visible.append(cid)
+        if cid not in visible:
+            visible.append(cid)
         first_days.extend(r["published"] for r in verified)
         if _visible(c.get("available"), day):
             first_days.append(c["available"])
@@ -136,7 +178,7 @@ def detail(case_id, as_of=None):
                 card_ids=visible, available=min(first_days), sources=list(sources.values()), nodes=list(nodes.values()),
                 edges=edges, clauses=clauses, gaps=list(dict.fromkeys(gaps)),
                 related_ids=sorted(i for i in related-set(visible) if i in cards and _visible(cards[i]["available"],day)),
-                pattern_ids=motifs_found,
+                pattern_ids=motifs_found,investigation=investigation,
                 coverage={"nodes":len(nodes),"edges":len(edges),"reviewed_edges":reviewed,"sources":len(sources)},
                 stages=[dict(as_of=d,available=a,stage=s) for d,a,s in sorted(set(stages))])
 
@@ -146,7 +188,7 @@ def summaries(as_of=None):
     for ident in _index()[2]:
         record = detail(ident, as_of)
         if record:
-            out.append({k:record[k] for k in ("id","title","category","stage","card_ids","available","coverage","gaps","pattern_ids")})
+            out.append({k:record[k] for k in ("id","title","category","stage","card_ids","available","coverage","gaps","pattern_ids","investigation")})
     return out
 
 
@@ -175,7 +217,8 @@ def comparables(text, as_of, exclude_ids=(), limit=4):
         case=detail(group,cutoff)
         if not case:
             continue
-        path=[e for e in case["edges"] if e["predicate"]!="자료에서 언급"]
+        path=sorted((e for e in case["edges"] if e["predicate"]!="자료에서 언급"),
+                    key=lambda e:"편집" in e["provenance"])
         snippets=[dict(id=e["id"],source=e["source"],predicate=e["predicate"],target=e["target"],
                        provenance=e["provenance"],published=e["published"],anchor=e["anchor"],url=e["url"]) for e in path]
         terms_here=words(case["title"]+" "+" ".join(" ".join((e["source"],e["predicate"],e["target"])) for e in path))
@@ -203,4 +246,22 @@ def motifs(as_of=None, exclude_ids=()):
             out.append(dict(id=r["pattern"],case_id=canonical,case_title=r["title"],available=r["published"],
                             title=r["question"],counter=r["counter"],url=r["url"],source_ids=[f"REVIEW-{cid}-{r['published']}"],
                             steps=steps))
+    for cid,audit in case_audit.investigations().items():
+        if cid in excluded:
+            continue
+        registry={s["id"]:s for s in audit["sources"]}
+        for pattern in audit.get("patterns",[]):
+            steps,refs=[],{}
+            for order,(i,relation) in enumerate(pattern["steps"],1):
+                claim=audit["claims"][i-1]
+                a,ak,_,b,bk=claim["edge"]
+                src=registry[claim["source"]]
+                refs[f"AUDIT-{cid}-{src['id']}"]=src
+                steps.append(dict(role_from=a,relation=relation,role_to=b,order=order,source_types=[ak],target_types=[bk],
+                                  evidence_id=f"AUDIT-{cid}/{i}",required=True))
+            published=max(s["day"] for s in refs.values())
+            if published<day:
+                out.append(dict(id=pattern["id"],case_id=cid,case_title=cards[cid]["title"],available=published,
+                                title=pattern["title"],counter=pattern["counter"],url=list(refs.values())[-1]["url"],
+                                source_ids=list(refs),steps=steps))
     return out
