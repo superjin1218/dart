@@ -81,6 +81,10 @@ async function handleAct(act,id=""){
  if(act==="cancel"||act==="retry"){await api("investigations/"+u(id)+"/"+act,{});await showRun(id);return}
  if(act==="setup"){await providerDialog();return}
  if(act==="warning"){await warningDetail(id);return}
+ if(act==="case-compare"){
+  const pair=await api("warnings/"+u(id)+"/comparison"+(state.warningDay?"?as_of="+u(state.warningDay):""));
+  dialog("과거 사건과 공시 비교",'<p>공개 자료 기준일 '+esc(pair.as_of)+'</p>'+matchDetails(pair.match?.case_id?pair.match:null,pair.as_of)+(pair.case?Casebook.comparison(pair.filing,pair.case):'<p>이 날짜까지 확인된 과거 사건 자료가 없습니다.</p>')+btn("warning",id,"판단 이력으로 돌아가기","light"));return
+ }
  if(act==="recheck-filing"){const r=await api("filings/"+u(id)+"/recheck",{});await showRun(r.run_id);return}
  if(act==="recheck-warning"){
   const r=await api("warnings/"+u(id)+"/recheck",{});await showRun(r.run_id);return
@@ -120,5 +124,5 @@ function reportError(e){if(modal.open){const p=document.createElement("p");p.tex
 document.addEventListener("click",e=>{const target=e.target.closest("[data-act],[data-tab]");if(!target)return;if(target.dataset.tab){state.tab=target.dataset.tab;state.offset=0;state.filter="";render();return}handleAct(target.dataset.act,target.dataset.id).catch(reportError)});
 document.addEventListener("keydown",e=>{if(["Enter"," "].includes(e.key)&&e.target.matches("g[data-act]")){e.preventDefault();handleAct(e.target.dataset.act,e.target.dataset.id).catch(reportError)}});
 document.addEventListener("submit",e=>{e.preventDefault();submit(e.target).catch(reportError)});
-document.addEventListener("change",e=>{const k=e.target.id;if(k==="drafts"){state.drafts=e.target.checked;state.page=0;render();return}if(["cmpA","cmpB"].includes(k)){compare(e.target.closest("[data-instrument]").dataset.instrument,el("cmpA").value,el("cmpB").value).catch(reportError);return}if(["day","mode","kind","instrument"].includes(k)&&e.target.value!==undefined){if(k==="day"&&!e.target.value)return;state[k]=e.target.value;state.page=0;render()}});
+document.addEventListener("change",e=>{const k=e.target.id;if(k==="warning-day"){state.warningDay=e.target.value;state.offset=0;render();return}if(k==="drafts"){state.drafts=e.target.checked;state.page=0;render();return}if(["cmpA","cmpB"].includes(k)){compare(e.target.closest("[data-instrument]").dataset.instrument,el("cmpA").value,el("cmpB").value).catch(reportError);return}if(["day","mode","kind","instrument"].includes(k)&&e.target.value!==undefined){if(k==="day"&&!e.target.value)return;state[k]=e.target.value;state.page=0;render()}});
 (async()=>{try{state.status=await api("status");state.day=state.status.clock.slice(0,10);el("clock").textContent=state.day+"  /  KST";await render()}catch(e){reportError(e)}})();

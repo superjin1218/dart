@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup
 
 from .store import BITMAX, add_relation, database, digest, doc, dump, entity, gap, home, item, now, rows, setval, setting, span
 from .checks import audit_block
+from . import stake_tables
 
 BASE="https://opendart.fss.or.kr/api/"
 PRIORITY=re.compile("전환사채|신주인수권|교환사채|전환가액|유상증자|최대주주|대량보유|주식양수|자기전환사채|담보|경영권|불성실")
@@ -215,6 +216,53 @@ def history(args,check,progress):
         gap(db,"history/"+subject,subject,"주체 전체 이력","목록 대조","문서별 본문·첨부 판독 상태를 별도로 집계")
 
 
+def _soup(body):
+    from bs4 import UnicodeDammit
+    decoded=UnicodeDammit(body,["utf-8","cp949"]).unicode_markup
+    if not decoded:
+        return None
+    soup=BeautifulSoup(decoded,"html.parser")
+    for tag in soup(["script","style"]):
+        tag.decompose()
+    return soup
+
+
+def _table_id(key,name,anchor):
+    return key+"@spc-"+digest((name+"\n"+anchor).encode("utf-8"))[:20]
+
+
+def restore_stake_spans(db, document, parts, check):
+    """Rebuild missing table coordinates only from the archived bytes of this exact document."""
+    if any(stake_tables.read_excerpt(p) for p in parts) or not any(
+            "최대출자자" in p["body"] or "대표조합원" in p["body"] for p in parts):
+        return []
+    key,sha=document["id"],document["hash"]
+    suffix=".htm" if key.startswith("kind/") else ".zip" if key.startswith("dart/") else ""
+    if not suffix or not re.fullmatch(r"[0-9a-f]{64}",sha or ""):
+        return []
+    path=home()/"originals"/(sha+suffix)
+    if not path.is_file() or path.stat().st_size>MAX_BYTES:
+        return []
+    raw=path.read_bytes()
+    if digest(raw)!=sha:
+        return []
+    found=[]
+    try:
+        for name,body in ([("source.htm",raw)] if suffix==".htm" else members(raw)):
+            check()
+            if PurePosixPath(name.lower()).suffix not in (".htm",".html",".xml",".xhtml"):
+                continue
+            soup=_soup(body)
+            if soup:
+                for anchor,excerpt in stake_tables.excerpts(soup):
+                    found.append(dict(id=_table_id(key,name,anchor),anchor=(name+" · " if suffix==".zip" else "")+anchor,body=excerpt))
+    except (zipfile.BadZipFile,SourceError):
+        return []
+    for row in found:
+        span(db,row["id"],key,row["anchor"],row["body"])
+    return found
+
+
 def blocks(body, filename):
     ext=PurePosixPath(filename.lower()).suffix
     if ext==".pdf":
@@ -225,13 +273,9 @@ def blocks(body, filename):
         return
     if ext not in (".xml",".htm",".html",".xhtml",".txt"):
         return
-    from bs4 import UnicodeDammit
-    decoded=UnicodeDammit(body,["utf-8","cp949"]).unicode_markup
-    if not decoded:
+    soup=_soup(body)
+    if not soup:
         return
-    soup=BeautifulSoup(decoded,"html.parser")
-    for tag in soup(["script","style"]):
-        tag.decompose()
     tags={"tr","p","title","subtitle","tu","te","th","td","section-title","h1","h2","h3"}
     # Walk every text leaf once, including text outside conventional DART paragraphs.
     chunks={}
@@ -243,6 +287,7 @@ def blocks(body, filename):
         chunks.setdefault(id(parent),[parent.name,[]])[1].append(leaf.strip())
     for i,(tag,words) in enumerate(chunks.values(),1):
         yield f"{'표 행' if tag=='tr' else '문단'} {i}"," | ".join(words)
+    yield from stake_tables.excerpts(soup)
 
 
 def ingest(receipt, raw, check):
@@ -272,7 +317,7 @@ def ingest(receipt, raw, check):
                         failed=True
                         continue
                     for start in range(0,len(text),4500):
-                        sid=f"{key}@{idx}.{part}"
+                        sid=_table_id(key,name,anchor) if anchor.startswith(stake_tables.PREFIX) else f"{key}@{idx}.{part}"
                         excerpt=text[start:start+4500]
                         span(db,sid,key,name+" · "+anchor+(f" · {start+1}자" if start else ""),excerpt)
                         audit_block(db,key,sid,excerpt)
@@ -346,7 +391,7 @@ def kind_document(seed_id,check):
         doc(db,key,seed["title"],url,seed["document_published_at"],"공시 원문",fingerprint,"본문 판독")
         for i,(anchor,body) in enumerate(parsed):
             for start in range(0,len(body),4500):
-                sid=f"{key}@{i}.{start}"
+                sid=_table_id(key,"source.htm",anchor) if anchor.startswith(stake_tables.PREFIX) else f"{key}@{i}.{start}"
                 span(db,sid,key,anchor,body[start:start+4500])
                 audit_block(db,key,sid,body[start:start+4500])
         soup=BeautifulSoup(raw,"html.parser")

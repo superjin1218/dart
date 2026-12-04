@@ -16,7 +16,6 @@ from . import model, research
 from .store import ROOT, SCHEMA, database, doc, dump, span
 
 
-ROLES = ("graph", "ownership", "contract", "cash", "downside", "alternative", "verify", "feedback")
 # Hand-edited observations keep later outcomes and source identities outside the model input.
 # The ELS observations became public in the judgment. This is retrospective recognition.
 FIXTURES = {
@@ -62,7 +61,7 @@ EXTENSION_SOURCES = {"OPT", "SDIV"}
 
 
 def cohort_sources(keys):
-    cases=research.catalogue("cases")
+    cases=[c for c in research.catalogue("cases") if not c["id"].startswith("AT-")]
     return cases if "OPT" in keys else [c for c in cases if c["id"] not in EXTENSION_SOURCES]
 
 
@@ -102,11 +101,13 @@ def fingerprint(parts):
 
 
 def revision():
+    from .agents import ROLES
     assets=[(r,(ROOT/"skills"/r/"SKILL.md").read_text(encoding="utf-8-sig")) for r in ROLES]
     assets.extend((p["id"],pattern_skill(p)) for p in research.catalogue("patterns"))
-    runtime=ROOT/"service"/"agents.py"
-    if runtime.is_file():
-        assets.append(("runtime",runtime.read_text(encoding="utf-8-sig")))
+    for filename in ("service/agents.py","service/tracing.py","service/atlas.py","research/atlas/reviewed.json"):
+        runtime=ROOT/filename
+        if runtime.is_file():
+            assets.append((filename,runtime.read_text(encoding="utf-8-sig")))
     physical=ROOT/"skills"/"patterns"
     for p in sorted(physical.glob("*/SKILL.md")):
         assets.append((p.parent.name,p.read_text(encoding="utf-8-sig")))
@@ -227,10 +228,16 @@ def run_case(key,live=False,backend="codex"):
             with database() as db:
                 agents.install(db)
             row["timeout_retries"]=0
+            row["first_graph_seconds"]=None
+            def progress(message):
+                if row["first_graph_seconds"] is None and message.startswith("관계도 "):
+                    with database() as db:
+                        if agents.graph(db,f["receipt"])["edges"]:
+                            row["first_graph_seconds"]=round(time.monotonic()-start,3)
             try:
                 for attempt in range(2):
                     try:
-                        result=agents.run(document,f["receipt"],lambda:None,lambda _msg:None,
+                        result=agents.run(document,f["receipt"],lambda:None,progress,
                                           backend=backend,filing_override=f)
                         break
                     except model.ModelTimeout:
@@ -240,11 +247,16 @@ def run_case(key,live=False,backend="codex"):
             except Exception as exc:
                 with database() as db:
                     partial=agents.graph(db,f["receipt"])
+                    partial_warnings=[w for w in agents.warnings(db) if w["receipt"]==f["receipt"]]
                 row.update(evaluation="실행 미완료",error=f"{type(exc).__name__} · {str(exc)[:220]}",
-                           last_stage=partial["stage"],partial_edges=len(partial["edges"]))
+                           last_stage=partial["stage"],partial_edges=len(partial["edges"]),graph=partial,
+                           path_matches=len(partial.get("matches",[])),checks=partial.get("checks",[]),
+                           partial_warnings=partial_warnings,
+                           partial_verified=sum(w["status"]=="검토 경고" for w in partial_warnings))
             else:
                 warnings=result["warnings"]
-                row.update(evaluation=score(key,warnings)[0],alerts=len(warnings),warnings=warnings,
+                row.update(evaluation=score(key,warnings)[0],alerts=sum(w["status"]=="검토 경고" for w in warnings),
+                           path_matches=len(result["graph"].get("matches",[])),warnings=warnings,
                            graph=result["graph"],checks=result["checks"])
         row["seconds"]=round(time.monotonic()-start,3)
         return row
@@ -281,7 +293,7 @@ def main():
     parser.add_argument("--exclude-group",action="append",default=[],help="스킬 수정에 사용한 회사·사건군 제외")
     parser.add_argument("--live",action="store_true",help="독립된 임시 원장에서 실제 에이전트를 호출")
     parser.add_argument("--backend",choices=("codex","api"),default="codex")
-    parser.add_argument("--export-skills",type=Path,metavar="DIR",help="111개 패턴의 SKILL.md를 지정 폴더에 출력")
+    parser.add_argument("--export-skills",type=Path,metavar="DIR",help="등록된 패턴의 SKILL.md를 지정 폴더에 출력")
     parser.add_argument("--output",type=Path,help="실험 JSON 저장 경로")
     parser.add_argument("--baseline",type=Path,help="동일 입력으로 실행한 이전 실제 모델 결과 JSON")
     args=parser.parse_args()

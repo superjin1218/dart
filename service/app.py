@@ -11,7 +11,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -276,6 +276,13 @@ def draft_report(receipt:str):
                 draft+="\n\n## 에이전트 검증 기록\n\n"+change["status"]+" · "+change["updated"]+"\n\n"
                 for label,key in [("시나리오","scenario"),("수혜 후보","beneficiary"),("주주 영향","impact"),("대안 설명","alternative")]:
                     draft+=label+" · "+str(d.get(key) or "미확인")+"\n\n"
+                if d.get("match"):
+                    m=d["match"]
+                    draft+="경로가 유사한 비교 사건 · "+m["case_id"]+" · "+m["case_title"]+"\n"+m.get("case_url","")+"\n\n"
+                    for edge in m.get("matched_edges",[]):
+                        draft+="공시에서 대조한 관계 · "+edge["source_label"]+" → "+edge["predicate"]+" → "+edge["target_label"]+"\n> "+edge["quote"]+"\n"+edge.get("url","")+"\n\n"
+                    for edge in m.get("missing_edges",[]):
+                        draft+="확인되지 않은 비교 경로 · "+" → ".join(edge[k] for k in ("role_from","relation","role_to"))+"\n"
                 for c in d.get("conditions",[]):
                     draft+=c["label"]+" · "+c["state"]+"\n"
                     if c.get("quote"):
@@ -285,6 +292,36 @@ def draft_report(receipt:str):
                 if basis.get("quote"):
                     draft+="판단 근거\n> "+basis["quote"]+"\n"+basis.get("url","")+"\n"
         return PlainTextResponse(draft)
+
+
+@app.get("/v1/casebook")
+def case_summaries(as_of:date|None=None,q:str=Query("",max_length=200)):
+    from . import atlas
+    day=as_of.isoformat() if as_of else None
+    items=atlas.summaries(day)
+    tokens=q.casefold().split()
+    if tokens:
+        def matches(item):
+            body=dump(atlas.detail(item["id"],day)).casefold()
+            return all(token in body for token in tokens)
+        items=[item for item in items if matches(item)]
+    return items
+
+
+@app.get("/v1/casebook/view",response_class=HTMLResponse)
+@app.get("/v1/casebook/export",response_class=HTMLResponse)
+def casebook_html(request:Request,as_of:date|None=None):
+    from . import casebook
+    headers={}
+    if request.url.path.endswith("/export"):
+        headers["Content-Disposition"]='attachment; filename="shareholder-casebook.html"'
+    return HTMLResponse(casebook.html(as_of.isoformat() if as_of else None),headers=headers)
+
+
+@app.get("/v1/casebook/{case_id}")
+def case_detail(case_id:str,as_of:date|None=None):
+    from . import atlas
+    return missing(atlas.detail(case_id,as_of.isoformat() if as_of else None))
 
 
 @app.get("/v1/research/{collection}")
@@ -337,14 +374,34 @@ def filing_graph(receipt:str):
 def warning_revision():
     with database() as db:
         return [db.execute("SELECT coalesce(max(rowid),0) FROM warning_event").fetchone()[0],
+                db.execute("SELECT coalesce(max(rowid),0) FROM pattern_signal").fetchone()[0],
                 db.execute("SELECT coalesce(max(id),0) FROM warning_feedback").fetchone()[0]]
 
 
 @app.get("/v1/warnings")
-def warning_list():
+def warning_list(as_of:date|None=None):
     from . import agents
     with database() as db:
-        return agents.warnings(db)
+        return agents.warnings(db,as_of=as_of.isoformat() if as_of else None)
+
+
+@app.get("/v1/warnings/{warning_id}/comparison")
+def warning_comparison(warning_id:str,case_id:str=Query("",max_length=100),as_of:date|None=None):
+    from . import agents, atlas
+    with database() as db:
+        day=as_of.isoformat() if as_of else None
+        event=missing(next((w for w in agents.warnings(db,include_history=False,as_of=day) if w["id"]==warning_id), None))
+        detail=event["details"]
+        # Compare both graphs with only evidence public by this assessment's filing date.
+        day=event["day"]
+        match=detail.get("match") or {}
+        selected=case_id or match.get("case_id")
+        reference=atlas.detail(selected,day) if selected else None
+        filing=agents.graph(db,event["receipt"],event["run_id"])
+        filing.update(title=event["subject"]+" · "+event["receipt"])
+        return {"as_of":day,"filing":filing,"case":reference,"case_id":selected,
+                "match":match if selected==match.get("case_id") else {}}
+
 
 
 class WarningFeedback(BaseModel):

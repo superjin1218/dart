@@ -46,6 +46,8 @@ class AgentResearchTests(unittest.TestCase):
         cite={"quote":r["body"],"evidence_id":r["id"]}
         if role=="graph":
             return {"edges":[dict(source="예시법인",source_type="회사",target="실험조합",target_type="조합",predicate="공시 기재",**cite)]}
+        if role=="spc":
+            return {"edges":[]}
         if role in ("ownership","contract","cash"):
             return {"observations":[]}
         if role in ("downside","alternative"):
@@ -128,6 +130,112 @@ class AgentResearchTests(unittest.TestCase):
         self.add(unrelated,"2024-01-04","정기 실적보고","예시법인은 실험조합 거래를 보유한다.")
         self.assertFalse(self.run_one(unrelated)["warnings"])
 
+    def test_spc_remote_failure_retains_local_result_and_gap(self):
+        receipt="20240103000013"
+        self.add(receipt,"2024-01-03","제4회 CB","예시법인에서 실험조합 (DART 고유번호: 12345678)이 전환권을 인수했다.")
+        def fail(filing,nodes,check):
+            subjects=[(v["subject_name"],v["subject_id"]) for v in nodes if v.get("subject_basis")=="id_in_filing"]
+            self.assertEqual(subjects,[("실험조합","DART:12345678")])
+            raise SourceError("시험 연결 오류")
+        with patch("service.collector.dart_key",return_value="test"),patch("service.spc_sources.collect",side_effect=fail) as request:
+            g=self.run_one(receipt)["graph"]
+        request.assert_called_once()
+        self.assertEqual((g["stage"],g["spc"]["stage"]),("완료","검토 완료"))
+        self.assertTrue(any("대조 미완료" in text for text in g["spc"]["limitations"]))
+
+    def test_timeouts_preserve_successful_branch_and_resume_with_completed_observations(self):
+        observed=[]
+        def slow(prompt,schema,check):
+            role=prompt.splitlines()[0][5:]
+            if role in ("cash","alternative"):
+                raise agents.model.ModelTimeout(role+" 시간 초과")
+            if role=="downside":
+                observed.append(json.loads(prompt.splitlines()[-1])["incomplete_specialists"])
+            return self.invoke(prompt,schema,check)
+        with self.assertRaises(agents.model.ModelTimeout):
+            self.run_one(call=slow)
+        with database() as db:
+            incomplete=agents.graph(db,self.receipt)
+            self.assertEqual(incomplete["stage"],"일부 역할 미완료")
+            self.assertEqual({e["role"] for e in incomplete["incomplete_roles"]},{"cash","alternative"})
+            self.assertEqual(len(agents.warnings(db)),1)
+        self.assertEqual(observed,[["cash"]])
+        before=self.count.copy()
+        complete=self.run_one()
+        self.assertEqual(complete["graph"]["stage"],"완료")
+        self.assertEqual(complete["graph"]["incomplete_roles"],[])
+        self.assertEqual(self.count["graph"],before["graph"])
+        self.assertEqual(self.count["ownership"],before["ownership"])
+        self.assertEqual(self.count["cash"],before["cash"]+1)
+        self.assertEqual(len(complete["warnings"]),1)
+
+    def test_pattern_signal_precedes_verification_and_tracks_correction(self):
+        receipt="20240103000011"
+        self.add(receipt,"2024-01-03","제3회 BW","갑법인이 을법인에 대여하고 을법인이 예시법인에 지급했다.")
+        corrected="20240104000012"
+        self.add(corrected,"2024-01-04","[정정] 제3회 BW",receipt+" 공시 정정. 을법인의 예시법인에 대한 지급은 취소됐다.")
+        template=dict(id="P999",case_id="C001",case_title="과거 사례",steps=[
+            dict(role_from="funder",relation="lends",role_to="spc",order=1,evidence_id="case@1"),
+            dict(role_from="spc",relation="pays",role_to="issuer",order=2,evidence_id="case@2")])
+        entered=threading.Event()
+        release=threading.Event()
+        def examine(prompt,schema,check):
+            role=prompt.splitlines()[0][5:]
+            p=json.loads(prompt.splitlines()[-1])
+            source=(p.get("sources") or p["current"])[0]
+            cite=dict(evidence_id=source["id"],quote=source["body"])
+            if role=="graph":
+                if "정정" in source["body"]:
+                    return {"edges":[]}
+                return {"edges":[dict(source=a,target=b,predicate=verb,source_type="회사",target_type="회사",**cite)
+                                 for a,b,verb in [("갑법인","을법인","lends"),("을법인","예시법인","pays")]]}
+            if role in ("ownership","contract","cash"):
+                return {"observations":[]}
+            if role in ("downside","alternative"):
+                return {"scenarios":[]}
+            if role=="verify":
+                entered.set()
+                self.assertTrue(release.wait(15))
+            return dict(verdict="refuted" if role=="feedback" else "insufficient",reason="현재 원문 대조",
+                        alternative="정상 대여 여부 확인",beneficiary="을법인",instrument="지급",impact="주주 영향 미확인",
+                        scenario="차입에 뒤이은 지급",conditions=[dict(label=k,state="반박" if role=="feedback" else "불명",
+                        finding="공시 대조",**cite) for k in agents.CONDITIONS],**cite)
+        with patch.object(agents.atlas,"motifs",return_value=[template]), ThreadPoolExecutor(max_workers=1) as pool:
+            pending=pool.submit(self.run_one,receipt,examine)
+            try:
+                self.assertTrue(entered.wait(15))
+                with database() as db:
+                    initial,=agents.warnings(db)
+                    self.assertEqual(initial["status"],"패턴 유사")
+                    self.assertEqual(initial["details"]["basis"]["evidence_id"],"doc/"+receipt+"@0")
+                    self.assertEqual(agents.warnings(db,as_of="2024-01-02"),[])
+            finally:
+                release.set()
+            result=pending.result(15)
+            self.assertEqual(result["warnings"][0]["status"],"근거 부족")
+            amended=self.run_one(corrected,examine)["warnings"][0]
+        self.assertEqual(amended["id"],initial["id"])
+        self.assertEqual([e["status"] for e in amended["history"]],["패턴 유사","근거 부족","반증됨"])
+        with database() as db:
+            cutoff=agents.warnings(db,as_of="2024-01-03")[0]
+        self.assertEqual((cutoff["receipt"],cutoff["status"]),(receipt,"근거 부족"))
+
+    def test_keyword_retrieval_only_guides_scenario_generation(self):
+        compare=[dict(case_id="C001",title="이전 사건",edges=[{"id":"historical"}])]
+        def inspect(prompt,schema,check):
+            role=prompt.splitlines()[0][5:]
+            packet=json.loads(prompt.splitlines()[-1])
+            if role in ("downside","alternative"):
+                self.assertEqual(packet["historical_routes"],compare)
+                return {"scenarios":[]}
+            self.assertNotIn("historical_routes",packet)
+            return self.invoke(prompt,schema,check)
+        with patch.object(agents.atlas,"comparables",return_value=compare),patch.object(agents.atlas,"motifs",return_value=[]):
+            result=self.run_one(call=inspect)
+        self.assertEqual(result["graph"]["comparison_case_ids"],["C001"])
+        self.assertFalse(result["graph"]["matches"])
+        self.assertFalse(result["warnings"])
+
     def test_mixed_graph_edges_publish_valid_subset_with_exclusions(self):
         def mixed(prompt,schema,check):
             answer=self.invoke(prompt,schema,check)
@@ -181,6 +289,8 @@ class AgentResearchTests(unittest.TestCase):
                         ("예시법인","회사","MONLAALLC","계약")]
                 return {"edges":[dict(source=a,source_type=ak,target=b,target_type=bk,predicate="공시 기재",
                                      evidence_id=p["id"],quote=p["body"]) for a,ak,b,bk in labels]}
+            if role=="spc":
+                return {"edges":[]}
             if role in ("alternative","downside"):
                 return {"scenarios":[]}
             return {"observations":[]}
@@ -258,3 +368,19 @@ class AgentResearchTests(unittest.TestCase):
         self.invalid=False
         self.assertEqual(len(self.run_one(revision="retry")["warnings"]),1)
         self.assertEqual(self.count["graph"],graph_calls,"successful source extraction should be reused")
+
+    def test_source_table_survives_spc_prose_timeout(self):
+        d="doc/"+self.receipt
+        with database() as db:
+            span(db,d+"@table",d,"표 좌표 · 9표 3행 1·7·8열",
+                 "명칭 | 실험조합\n최대출자자 | 성명 | 출자자 갑\n최대출자자 | 지분(%) | 35.85")
+        def stalled(prompt,schema,check):
+            if prompt.startswith("ROLE=spc"):
+                raise agents.model.ModelTimeout("본문 검토 시간 초과")
+            return self.invoke(prompt,schema,check)
+        with self.assertRaises(agents.model.ModelTimeout):
+            self.run_one(call=stalled)
+        with database() as db:
+            result=agents.graph(db,self.receipt)["spc"]
+        self.assertEqual(result["stage"],"미완료")
+        self.assertTrue(any(e["pct"]=="35.85" for p in result["paths"] for e in p["edges"]))

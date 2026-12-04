@@ -68,6 +68,8 @@ def call(prompt,schema,check,*,backend=None,effort="medium"):
         try:
             response=requests.post("https://api.openai.com/v1/responses",json=payload,
                 headers={"Authorization":"Bearer "+api_key()},timeout=(8,180),allow_redirects=False)
+        except requests.Timeout:
+            raise ModelTimeout("OpenAI API 응답 시간 초과 · 재검토 대기") from None
         except requests.RequestException as exc:
             raise SourceError("OpenAI API 연결 실패 · "+type(exc).__name__) from None
         if response.status_code in (401,403,429):

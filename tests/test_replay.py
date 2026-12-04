@@ -74,8 +74,8 @@ class ReplayTests(unittest.TestCase):
     def test_real_court_inputs_pass_through_warning_storage(self):
         from service import agents
         def recorded(prompt,schema,check,*,backend,effort):
-            self.assertEqual(effort,"low" if prompt.startswith("ROLE=graph\n") else "medium")
             role=prompt.splitlines()[0].split("=")[1]
+            self.assertEqual(effort,"low" if role in ("graph","ownership","contract","cash","spc") else "medium")
             payload=json.loads(prompt.splitlines()[-1])
             if role=="graph":
                 return {"edges":[]}

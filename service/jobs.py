@@ -137,6 +137,8 @@ def one(model_queue):
         return True
     except InterruptedError:
         state,result="queued","서비스 재시작 시 재개"
+    except model.ModelTimeout as e:
+        state,result="retry",str(e)
     except collector.AccessNeeded as e:
         state,result="waiting",str(e)
     except collector.SourceError as e:

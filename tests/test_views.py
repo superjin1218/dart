@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -80,6 +81,51 @@ class WarningViews(unittest.TestCase):
             self.assertEqual(job["kind"],"agents")
             self.assertEqual(json.loads(job["args"]),{"document":expected_doc,"receipt":receipt,"revision":"verify-input"})
 
+    def add_signal(self):
+        ident="b"*32
+        with database() as db:
+            details=json.loads(db.execute("SELECT detail FROM warning_event LIMIT 1").fetchone()[0])
+            details.update(title="비교용 거래 경로",match={"case_id":"X-SAEROM","case_title":"새롬기술","pattern_id":"P112",
+                           "matched_edges":[],"missing_edges":[]})
+            db.execute("INSERT INTO pattern_signal VALUES(?,?,?,?)",(ident,"run",json.dumps(details),"2020-01-02"))
+            graph=json.loads(db.execute("SELECT graph FROM agent_run LIMIT 1").fetchone()[0])
+            graph["spc"]={"stage":"검토 완료","paths":[{"status":"경제적 지분 산출","formula":"60% × 40% = 24%",
+                          "economic_pct":"24","nodes":["가","나","다"],"edges":[]}],"limitations":[],"documents":[]}
+            db.execute("UPDATE agent_run SET graph=? WHERE id='run'",(json.dumps(graph),))
+        return ident
+
+    def test_signal_stream_and_dated_comparison(self):
+        before=self.client.get("/v1/warnings/revision").json()
+        ident=self.add_signal()
+        self.assertNotEqual(before,self.client.get("/v1/warnings/revision").json())
+        warnings=self.client.get("/v1/warnings?as_of=2020-01-02").json()
+        self.assertEqual({w["status"] for w in warnings},{"검토 경고","패턴 유사"})
+        self.assertEqual(self.client.get("/v1/warnings?as_of=2020-01-01").json(),[])
+        path="/v1/warnings/"+ident+"/comparison"
+        self.assertEqual(self.client.get(path+"?as_of=2020-01-01").status_code,404)
+        pair=self.client.get(path).json()
+        self.assertEqual(pair["case"]["id"],"X-SAEROM")
+        self.assertEqual(pair["filing"]["receipt"],self.receipt)
+        self.assertTrue(all(s["available"]<=pair["as_of"] for s in pair["case"]["sources"]))
+        other=self.client.get(path+"?case_id=X-BLOCK").json()
+        self.assertIsNone(other["case"])
+        self.assertFalse(other["match"])
+
+    def test_casebook_search_cutoff_and_offline_export(self):
+        base="/v1/casebook"
+        self.assertEqual(self.client.get(base+"/X-BLOCK?as_of=2023-12-20").status_code,404)
+        record=self.client.get(base+"/X-BLOCK?as_of=2023-12-21").json()
+        self.assertTrue(record["edges"])
+        ids={n["id"] for n in record["nodes"]}
+        self.assertTrue(all(e["source"] in ids and e["target"] in ids for e in record["edges"]))
+        found=self.client.get(base,params={"q":"블록딜","as_of":"2023-12-21"}).json()
+        self.assertIn(record["id"],[r["id"] for r in found])
+        self.assertEqual(self.client.get(base+"/view?as_of=invalid").status_code,422)
+        page=self.client.get(base+"/export?as_of=2000-01-01")
+        self.assertIn("attachment",page.headers["Content-Disposition"])
+        self.assertIn('id="case-archive"',page.text)
+        self.assertNotIn('<script src=',page.text)
+
     @unittest.skipUnless(os.getenv("DART_BROWSER_TEST")=="1","선택적 로컬 브라우저 실험")
     def test_browser(self):
         from playwright.sync_api import sync_playwright
@@ -106,6 +152,50 @@ class WarningViews(unittest.TestCase):
                 page.get_by_role("button",name="창 닫기").click()
                 page.get_by_role("button",name="사례·스킬",exact=False).click()
                 page.get_by_text("P001 ·",exact=False).first.wait_for()
+                self.assertFalse(errors,errors)
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.getenv("DART_BROWSER_TEST")=="1","선택적 로컬 브라우저 실험")
+    def test_browser_compare_and_standalone(self):
+        from playwright.sync_api import sync_playwright
+        self.add_signal()
+        with sync_playwright() as pw, tempfile.TemporaryDirectory() as temp:
+            browser=pw.chromium.launch()
+            try:
+                page=browser.new_page(viewport={"width":1100,"height":820})
+                errors=[]
+                page.on("pageerror",lambda err: errors.append(str(err)))
+                def route(req):
+                    path=req.request.url.split("http://localhost",1)[1]
+                    response=self.client.get(path)
+                    req.fulfill(status=response.status_code,content_type=response.headers.get("content-type","text/plain"),body=response.content)
+                page.route("http://localhost/**",route)
+                page.goto("http://localhost/")
+                page.get_by_role("button",name="비교용 거래 경로").click()
+                page.get_by_role("button",name="두 관계도 비교").click()
+                page.locator(".cb-pair svg").first.wait_for()
+                self.assertEqual(page.locator(".cb-pair svg").count(),2)
+                page.get_by_role("button",name="판단 이력으로 돌아가기").click()
+                page.get_by_role("button",name="검증 공시와 이익 관계도 열기").click()
+                page.get_by_text("SPC 출자·통제 경로",exact=True).wait_for()
+                page.get_by_text("가 → 나 → 다",exact=True).click()
+                page.get_by_text("경제적 지분 · 60% × 40% = 24%",exact=True).wait_for()
+                path=Path(temp)/"사건관계도.html"
+                path.write_bytes(self.client.get("/v1/casebook/export").content)
+                page.context.set_offline(True)
+                page.goto(path.as_uri()+"#case=X-SAEROM")
+                page.locator("#cb-detail .cb-figure svg").first.wait_for()
+                page.locator("#cb-search").fill("X-BLOCK")
+                page.locator('#cb-list [data-case="X-BLOCK"]').wait_for()
+                page.locator("#cb-day").fill("2023-12-20")
+                page.locator("#cb-day").dispatch_event("change")
+                self.assertFalse(page.locator('#cb-list [data-case="X-BLOCK"]').count())
+                page.get_by_role("button",name="전체 기간").click()
+                page.locator("#cb-other").select_option("X-SAEROM")
+                self.assertEqual(page.locator("#cb-detail .cb-pair svg").count(),2)
+                page.set_viewport_size({"width":390,"height":820})
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                 self.assertFalse(errors,errors)
             finally:
                 browser.close()
