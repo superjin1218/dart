@@ -47,13 +47,15 @@ function ontologyDrawing(g) {
 }
 
 function interestGraph(g) {
- if (!g?.edges?.length) return `<p class="empty">${esc(g?.stage || "원문에서 주체와 권리를 추출하면 관계도가 표시됩니다.")}</p>`;
+ const coverage=g?.graph_chunks_total?` · 원문 ${number(g.graph_chunks_read)}/${number(g.graph_chunks_total)}구간`:"";
+ const excluded=g?.rejected_edges_count?` · 인용 대조에서 제외한 관계 후보 ${number(g.rejected_edges_count)}건`:"";
+ if (!g?.edges?.length) return `<p class="empty">${esc(g?.stage || "원문에서 주체와 권리를 추출하면 관계도가 표시됩니다.")}${coverage}${excluded}</p>`;
  const nodes = new Map(g.nodes.map(n=>[n.id,n]));
  const name = id=>nodes.get(id)?.label || id;
  return panel("이익 관계도",ontologyDrawing(g)+`<ol class="interest-paths">${g.edges.map((edge,i)=>{
   const node = id=>`<span class="interest-node"><small>${esc(nodes.get(id)?.type || "주체")}</small><strong>${esc(name(id))}</strong></span>`;
   return `<li><div class="interest-path">${node(edge.source)}<span class="interest-arrow"><b>${esc(edge.predicate)}</b><span aria-hidden="true">⟶</span></span>${node(edge.target)}</div><details data-keep="edge-${i}"><summary>관계 근거</summary>${citation(edge)}</details></li>`;
- }).join("")}</ol>`,`<small>${esc(g.stage)} · ${number(g.nodes.length)}개 주체 · ${number(g.edges.length)}개 연결</small>`);
+ }).join("")}</ol>`,`<small>${esc(g.stage)} · ${number(g.nodes.length)}개 주체 · ${number(g.edges.length)}개 연결${coverage}${excluded}</small>`);
 }
 
 function assessmentView(a) {

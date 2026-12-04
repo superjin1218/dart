@@ -128,6 +128,45 @@ class AgentResearchTests(unittest.TestCase):
         self.add(unrelated,"2024-01-04","정기 실적보고","예시법인은 실험조합 거래를 보유한다.")
         self.assertFalse(self.run_one(unrelated)["warnings"])
 
+    def test_mixed_graph_edges_publish_valid_subset_with_exclusions(self):
+        def mixed(prompt,schema,check):
+            answer=self.invoke(prompt,schema,check)
+            if prompt.startswith("ROLE=graph"):
+                edge=answer["edges"][0]
+                answer["edges"].extend([{**edge,"target":"본문밖관계자"},{**edge,"quote":"원문 밖 인용"}])
+            elif prompt.startswith("ROLE=ownership"):
+                packet=json.loads(prompt.splitlines()[-1])
+                self.assertEqual(packet["graph_rejected_edges"],2)
+                self.assertEqual(len(packet["edges"]),1)
+            return answer
+        g=self.run_one(call=mixed)["graph"]
+        self.assertEqual(self.count["graph"],1)
+        self.assertEqual(g["rejected_edges_count"],2)
+        self.assertEqual(g["rejected_edges_by_chunk"],[2])
+        self.assertEqual(len(g["edges"]),1)
+        self.assertNotIn("본문밖관계자",[n["label"] for n in g["nodes"]])
+        self.assertEqual(self.run_one(call=mixed)["graph"]["rejected_edges_count"],2)
+        self.assertEqual(self.count["graph"],1)
+
+    def test_all_graph_edges_invalid_requires_repair_and_fails_closed(self):
+        def invalid_edges(prompt,schema,check):
+            answer=self.invoke(prompt,schema,check)
+            if prompt.startswith("ROLE=graph"):
+                for edge in answer["edges"]:
+                    edge["quote"]="본문에 없는 연결"
+            return answer
+        with self.assertRaisesRegex(SourceError,"graph.*2회 실패"):
+            self.run_one(call=invalid_edges)
+        self.assertEqual(self.count["graph"],2)
+        self.assertEqual(self.count["verify"],0)
+        with database() as db:
+            g=agents.graph(db,self.receipt)
+            self.assertEqual(g["edges"],[])
+            self.assertEqual(g["graph_chunks_read"],0)
+            self.assertEqual(g["rejected_edges_by_chunk"],[1])
+            self.assertEqual(g["rejected_edges_count"],1)
+            self.assertFalse(agents.warnings(db))
+
     def test_graph_ontology_types_and_exact_names_survive_evidence_joins(self):
         receipt="20240103000003"
         text="예시법인은 Monlaa LLC를 인수했다. MONLAA   LLC가 예시법인에 공시했다. 계약명 MONLAALLC."

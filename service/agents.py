@@ -292,22 +292,45 @@ def run(document,receipt,check,progress,*,backend=None,call=None,filing_override
 
     # Stream the first graph chunk immediately so the UI can draw it while later chunks are still processing.
     batches=list(_graph_batches(parts))
-    stage_graph.update(source_parts_total=len(parts),graph_chunks_total=len(batches),graph_chunks_read=0)
+    rejected_by_chunk=[None]*len(batches)
+    stage_graph.update(source_parts_total=len(parts),graph_chunks_total=len(batches),graph_chunks_read=0,
+                       rejected_edges_by_chunk=rejected_by_chunk,rejected_edges_count=0)
     nodes={};edges={}
     for i,batch in enumerate(batches):
+        last_rejected=0
         def extract(repair):
+            nonlocal last_rejected
             allowed={r["id"]:r for r in batch}
             out=ask("graph",GRAPH,{"issuer":f["name"],"title":f["title"],"sources":evidence_packet(batch),
                      "instruction":"이 구간에서 수혜 검토에 중요한 소유·계약·자금·가격 관계 최대 6개만 추출한다. 회사 개요와 반복 표제는 생략한다. 중요한 관계 하나면 충분하다. 양 끝점은 인용 안의 정확한 명칭 또는 현재 발행사명이다. quote는 해당 body에서 양 끝점을 입증하는 가장 짧은 연속 구절로 복사한다. 관계가 없으면 edges 빈 배열."},repair)
-            checked=[]
+            if last_rejected and not out["edges"]:
+                raise InvalidEvidence("재검증에서 확인된 관계 인용이 없습니다")
+            checked=[];errors=[]
             for e in out["edges"]:
-                c=_cite(e,allowed)
-                if not e["predicate"].strip() or any(not e[k].strip() or
-                    (e[k] not in c["quote"] and e[k]!=f["name"]) for k in ("source","target")):
-                    raise InvalidEvidence("관계 끝점이 인용 원문에 없습니다 · "+e["evidence_id"])
+                try:
+                    c=_cite(e,allowed)
+                    if not e["predicate"].strip() or any(not e[k].strip() or
+                        (e[k] not in c["quote"] and e[k]!=f["name"]) for k in ("source","target")):
+                        raise InvalidEvidence("관계 끝점이 인용 원문에 없습니다 · "+e["evidence_id"])
+                except InvalidEvidence as exc:
+                    errors.append(exc)
+                    continue
                 checked.append({**e,**c})
-            return checked
-        for e in _checkpoint(rid,"graph/"+str(i),lambda:_validated("graph",extract)):
+            last_rejected=len(errors)
+            if errors and not checked:
+                raise errors[0]
+            return {"edges":checked,"rejected":last_rejected}
+        try:
+            outcome=_checkpoint(rid,"graph/"+str(i),lambda:_validated("graph",extract))
+        except SourceError:
+            if last_rejected:
+                rejected_by_chunk[i]=last_rejected
+                stage_graph["rejected_edges_count"]=sum(n or 0 for n in rejected_by_chunk)
+                publish_graph(f"관계도 {i+1}구간 인용 재검토")
+            raise
+        rejected_by_chunk[i]=outcome["rejected"]
+        stage_graph["rejected_edges_count"]=sum(n or 0 for n in rejected_by_chunk)
+        for e in outcome["edges"]:
             edge=dict(e)
             for side in ("source","target"):
                 kind=e[side+"_type"];label=e[side]
@@ -333,7 +356,8 @@ def run(document,receipt,check,progress,*,backend=None,call=None,filing_override
         selected=choose_sources(role)
         ids={r["id"] for r in selected}
         return {"issuer":f["name"],"title":f["title"],"as_of":f["day"],"source_total":len(parts),
-                "read_state":doc["state"],"current":evidence_packet(selected),
+                "read_state":doc["state"],"graph_rejected_edges":stage_graph["rejected_edges_count"],
+                "current":evidence_packet(selected),
                 "edges":[e for e in edges.values() if e["evidence_id"] in ids][:60],
                 "nodes":[n for n in nodes.values() if any(label in r["body"] for label in n["aliases"] for r in selected)][:90],
                 "history":evidence_packet([{**r,"body":r["body"][:650]} for r in prior[:22]]),
